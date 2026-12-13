@@ -11,6 +11,7 @@ use kjarni::embedder::{Embedder, EmbedderBuilder};
 use kjarni::generator::Generator;
 use kjarni::ner::EntityRecognizer;
 use kjarni::reranker::{Reranker, RerankerBuilder};
+use kjarni::speaker::Speaker;
 use kjarni::summarizer::Summarizer;
 use kjarni::transcriber::{Diarizer, Transcriber};
 use kjarni::translator::Translator;
@@ -32,6 +33,7 @@ pub struct Defaults {
     pub translate: Option<String>,
     pub summarize: String,
     pub ner: String,
+    pub speak: String,
 }
 
 impl Default for Defaults {
@@ -46,6 +48,7 @@ impl Default for Defaults {
             translate: None,
             summarize: "distilbart-cnn".to_string(),
             ner: "distilbert-ner".to_string(),
+            speak: "kokoro-82m".to_string(),
         }
     }
 }
@@ -160,6 +163,7 @@ pub struct Models {
     translators: Pool<Translator>,
     summarizers: Pool<Summarizer>,
     recognizers: Pool<EntityRecognizer>,
+    speakers: Pool<Speaker>,
 }
 
 /// The registry name a request asked for, or the endpoint's default when it
@@ -221,6 +225,7 @@ impl Models {
             translators: Pool::new(),
             summarizers: Pool::new(),
             recognizers: Pool::new(),
+            speakers: Pool::new(),
         }
     }
 
@@ -238,6 +243,7 @@ impl Models {
         names.extend(self.translators.loaded());
         names.extend(self.summarizers.loaded());
         names.extend(self.recognizers.loaded());
+        names.extend(self.speakers.loaded());
         names
     }
 
@@ -399,6 +405,16 @@ impl Models {
             })
             .await
     }
+
+    pub async fn speaker(&self, name: &str) -> Result<Arc<Speaker>, ApiError> {
+        let device = self.device;
+        self.speakers
+            .get(name, || async move {
+                let builder = Speaker::builder(name).device(device).quiet();
+                compute(builder.build()).await.map_err(|e| e.to_string())
+            })
+            .await
+    }
 }
 
 /// The endpoint a registry model is for, as `/v1/models` reports it.
@@ -415,12 +431,10 @@ pub fn endpoint_for(task: ModelTask) -> &'static str {
         ModelTask::Summarization => "summarize",
         ModelTask::Translation => "translate",
         ModelTask::SpeechToText => "audio",
+        ModelTask::TextToSpeech => "audio",
         // Image search runs through `kjarni image`, and speaker labels come
         // with a transcription rather than from an endpoint of their own.
-        // Speech synthesis has no endpoint yet.
-        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization | ModelTask::TextToSpeech => {
-            "none"
-        }
+        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization => "none",
         ModelTask::Seq2Seq | ModelTask::TextToText => "summarize",
     }
 }

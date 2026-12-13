@@ -1,6 +1,7 @@
 mod loader;
 mod mel;
 mod stft;
+mod wav;
 
 pub use loader::{
     AUDIO_EXTENSIONS, AudioData, AudioLoaderConfig, create_sine_wave, load_audio, load_audio_bytes,
@@ -11,3 +12,4 @@ pub use mel::{
     create_mel_filterbank_librosa, nemo_log_mel, whisper_log_mel_unpadded,
 };
 pub use stft::{hann_window, istft, stft_magnitude_phase};
+pub use wav::{pcm16_bytes, wav_bytes};

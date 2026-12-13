@@ -32,6 +32,12 @@ type options struct {
 
 	// Summarizer
 	minLength, maxLength int
+
+	// Speaker
+	voice      string
+	speed      float32
+	noFallback bool
+	seed       uint64
 }
 
 // Option configures a classifier, embedder, or other kjarni component.
@@ -60,8 +66,8 @@ func WithCacheDir(dir string) Option {
 
 // WithModelPath loads the model from a local folder, such as one downloaded
 // from the Hugging Face Hub, instead of by name. Embedder, Classifier,
-// Reranker, EntityRecognizer, Chat, Summarizer, Translator and Transcriber
-// accept it.
+// Reranker, EntityRecognizer, Chat, Summarizer, Translator, Transcriber and
+// Speaker accept it.
 func WithModelPath(dir string) Option {
 	return func(o *options) {
 		o.modelPath = dir
@@ -170,6 +176,40 @@ func WithSummaryLength(min, max int) Option {
 	return func(o *options) {
 		o.minLength = min
 		o.maxLength = max
+	}
+}
+
+// WithVoice sets the voice a Speaker speaks in when a call names none:
+// "af_heart" by default. Voices starting with a speak American English and b
+// British; several separated by commas are mixed.
+func WithVoice(voice string) Option {
+	return func(o *options) {
+		o.voice = voice
+	}
+}
+
+// WithSpeed sets how fast a Speaker speaks when a call gives no speed: above 1
+// is faster. 0 keeps the default, 1.
+func WithSpeed(speed float32) Option {
+	return func(o *options) {
+		o.speed = speed
+	}
+}
+
+// WithFallback sets whether a Speaker reads words its dictionaries lack, names
+// mostly, with byt5-g2p (1.2 GB, downloaded with the model). On by default;
+// off, such words are left out.
+func WithFallback(on bool) Option {
+	return func(o *options) {
+		o.noFallback = !on
+	}
+}
+
+// WithSeed sets the seed of the noise a Speaker's voice is made from. The same
+// seed, text and voice give the same audio.
+func WithSeed(seed uint64) Option {
+	return func(o *options) {
+		o.seed = seed
 	}
 }
 

@@ -226,6 +226,19 @@ var (
 	_pronouncerPronounceSym      uintptr
 	_pronouncerPronounceBatchSym uintptr
 	_stringArrayFreeSym          uintptr
+
+	// Text to speech. Optional too: a library from before it leaves these
+	// zero and NewSpeaker reports it.
+	_speakerNewSym           uintptr
+	_speakerFreeSym          uintptr
+	_speakerSpeakSym         uintptr
+	_speakerSpeakPhonemesSym uintptr
+	_speakerStreamSym        uintptr
+	_speakerPhonemesSym      uintptr
+	_speakerVoicesSym        uintptr
+	_speakerSampleRateSym    uintptr
+	_audioFreeSym            uintptr
+	_audioToWavSym           uintptr
 )
 
 func initFFI() error {
@@ -496,6 +509,17 @@ func initFFI() error {
 	_pronouncerPronounceSym, _ = symbol(handle, "kjarni_pronouncer_pronounce")
 	_pronouncerPronounceBatchSym, _ = symbol(handle, "kjarni_pronouncer_pronounce_batch")
 	_stringArrayFreeSym, _ = symbol(handle, "kjarni_string_array_free")
+
+	_speakerNewSym, _ = symbol(handle, "kjarni_speaker_new")
+	_speakerFreeSym, _ = symbol(handle, "kjarni_speaker_free")
+	_speakerSpeakSym, _ = symbol(handle, "kjarni_speaker_speak")
+	_speakerSpeakPhonemesSym, _ = symbol(handle, "kjarni_speaker_speak_phonemes")
+	_speakerStreamSym, _ = symbol(handle, "kjarni_speaker_stream")
+	_speakerPhonemesSym, _ = symbol(handle, "kjarni_speaker_phonemes")
+	_speakerVoicesSym, _ = symbol(handle, "kjarni_speaker_voices")
+	_speakerSampleRateSym, _ = symbol(handle, "kjarni_speaker_sample_rate")
+	_audioFreeSym, _ = symbol(handle, "kjarni_audio_free")
+	_audioToWavSym, _ = symbol(handle, "kjarni_audio_to_wav")
 
 	return nil
 }

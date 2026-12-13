@@ -25,6 +25,7 @@ use:
 kjarni model download minilm-l6-v2        #  88 MB  embeddings
 kjarni model download distilbert-sentiment # 257 MB  sentiment
 kjarni model download whisper-small        # 925 MB  speech-to-text
+kjarni model download kokoro-82m           # 330 MB  text-to-speech
 kjarni model download byt5-g2p             # 1.2 GB  word to IPA
 kjarni model list                          # everything available, and what is cached
 ```
@@ -113,6 +114,18 @@ kjarni pronounce -q --lang ice --format json þjóðvegur Reykjavík
 Word to IPA with `byt5-g2p` (1.2 GB), CharsiuG2P's model for about 100
 languages. `--lang` takes its codes: `eng-us`, `eng-uk`, `ice`, `ger`, `fra`,
 `spa` and so on. Several words print one per line beside their IPA.
+
+### Speak text aloud
+
+```bash
+kjarni speak -q "Hello from Kjarni." -o hello.wav
+kjarni speak -q --voice bm_george -o british.wav "Good afternoon."
+```
+
+Text to speech with `kokoro-82m`, in American (`af_...`) or British (`bm_...`)
+voices; `--list-voices` shows them all. Without `-o` it plays as it is made.
+Writes `.wav` or raw 16-bit `.pcm` only for now; other formats are tracked in
+kjarni-ai/kjarni#445.
 
 ### Text generation and chat
 

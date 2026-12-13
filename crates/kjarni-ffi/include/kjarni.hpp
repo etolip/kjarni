@@ -1613,6 +1613,225 @@ private:
     detail::Handle<KjarniPronouncer, kjarni_pronouncer_free> handle_;
 };
 
+// ─── Speaker ─────────────────────────────────────────────────────
+
+struct SpeakerOptions {
+    /// Null for the registry's only model, "kokoro-82m".
+    std::string model;
+    std::string cache_dir;
+    /// A folder holding Kokoro, used instead of `model`: hexgrad/Kokoro-82M as it
+    /// ships, or kjarni-ai/Kokoro-82M's layout. Text needs the English dictionaries
+    /// only the latter has; phonemes do not.
+    std::string model_path;
+    /// The voice a call without one speaks in. Empty for "af_heart". Voices
+    /// starting with `a` speak American English and `b` British; several
+    /// separated by commas are mixed.
+    std::string voice;
+    /// How fast a call without a speed speaks: above 1 is faster. 0 or below for 1.
+    float speed = 0.0f;
+    /// Reads words no dictionary covers, names mostly, with byt5-g2p (a 1.2 GB
+    /// download on first use).
+    bool fallback = true;
+    /// The seed of the noise a voice is made from; the same seed, text and voice
+    /// give the same audio.
+    std::uint64_t seed = 0;
+    bool gpu = false;
+    bool quiet = true;
+};
+
+/// What one call speaks differently from the speaker it is made with.
+struct SpeakOptions {
+    /// Empty for the speaker's voice; several separated by commas are mixed.
+    std::string voice;
+    /// Above 1 speaks faster; 0 or below is the speaker's.
+    float speed = 0.0f;
+};
+
+/// Mono audio a Speaker made, in -1..1 at its sample rate.
+class Speech {
+public:
+    explicit Speech(KjarniAudio raw) noexcept : raw_(raw) {}
+
+    /// The samples.
+    [[nodiscard]] std::span<const float> samples() const noexcept {
+        return {raw_.raw().samples, raw_.raw().len};
+    }
+    /// Samples per second.
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept { return raw_.raw().sample_rate; }
+    /// The number of samples.
+    [[nodiscard]] std::size_t size() const noexcept { return raw_.raw().len; }
+
+    /// Writes a mono 16-bit PCM WAV file.
+    [[nodiscard]] std::expected<void, Error> write_wav(std::string_view path) const {
+        const std::string p{path};
+        KjarniAudio a = raw_.raw();
+        return detail::check(kjarni_audio_write_wav(&a, p.c_str()));
+    }
+
+    /// The bytes of a mono 16-bit PCM WAV file.
+    [[nodiscard]] Result<std::vector<std::uint8_t>> to_wav() const {
+        KjarniAudio a = raw_.raw();
+        std::size_t needed = 0;
+        if (auto e = detail::check(kjarni_audio_to_wav(&a, nullptr, 0, &needed)); !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<std::uint8_t> bytes(needed);
+        std::size_t written = 0;
+        if (auto e = detail::check(kjarni_audio_to_wav(&a, bytes.data(), bytes.size(), &written)); !e) {
+            return std::unexpected(e.error());
+        }
+        bytes.resize(written);
+        return bytes;
+    }
+
+private:
+    detail::Owning<KjarniAudio, kjarni_audio_free> raw_;
+};
+
+/// Speaks text or phonemes with Kokoro.
+class Speaker {
+public:
+    using Options = SpeakerOptions;
+
+    /// Loads the model, downloading it (and byt5-g2p with it, when `fallback` is
+    /// on) on first use.
+    [[nodiscard]] static Result<Speaker> create(const SpeakerOptions& opts = {}) {
+        KjarniSpeakerConfig cfg = kjarni_speaker_config_default();
+        cfg.model_name = detail::or_null(opts.model);
+        cfg.cache_dir = detail::or_null(opts.cache_dir);
+        cfg.model_path = detail::or_null(opts.model_path);
+        cfg.voice = detail::or_null(opts.voice);
+        cfg.speed = opts.speed;
+        cfg.fallback = opts.fallback ? 1 : 0;
+        cfg.seed = opts.seed;
+        cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
+        cfg.quiet = opts.quiet ? 1 : 0;
+
+        KjarniSpeaker* raw = nullptr;
+        if (auto e = detail::check(kjarni_speaker_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return Speaker{raw};
+    }
+
+    /// English text spoken in a voice's English: American for `a…` voices,
+    /// British for `b…`. Long text is spoken a few sentences at a time and joined.
+    [[nodiscard]] Result<Speech> speak(std::string_view text, const SpeakOptions& opts = {}) const {
+        const std::string t{text};
+        KjarniAudio out{};
+        auto code = run_speak(kjarni_speaker_speak, t, opts, out);
+        if (code != KJARNI_ERROR_CODE_OK) {
+            kjarni_audio_free(out);
+            return std::unexpected(Error{code});
+        }
+        return Speech{out};
+    }
+
+    /// Phonemes, as `phonemes()` gives them or in another language's symbols
+    /// Kokoro knows, spoken in any voice.
+    [[nodiscard]] Result<Speech> speak_phonemes(std::string_view phonemes,
+                                                const SpeakOptions& opts = {}) const {
+        const std::string p{phonemes};
+        KjarniAudio out{};
+        auto code = run_speak(kjarni_speaker_speak_phonemes, p, opts, out);
+        if (code != KJARNI_ERROR_CODE_OK) {
+            kjarni_audio_free(out);
+            return std::unexpected(Error{code});
+        }
+        return Speech{out};
+    }
+
+    /// English text spoken a few sentences at a time: `on_speech` gets each
+    /// piece's samples as soon as they are made, on the calling thread, so
+    /// playing can start before the rest is made. Returning `false` from it
+    /// stops, and the call succeeds with what was made so far. Once `stop` is
+    /// requested the call returns an error with `KJARNI_ERROR_CODE_CANCELLED`.
+    [[nodiscard]] std::expected<void, Error> stream(
+        std::string_view text, const std::function<bool(std::span<const float>, std::uint32_t)>& on_speech,
+        const SpeakOptions& opts = {}, std::stop_token stop = {}) const {
+        const std::string t{text};
+        const std::string v{opts.voice};
+        KjarniSpeakOptions copts{detail::or_null(v), opts.speed};
+
+        std::unique_ptr<KjarniCancelToken, decltype(&kjarni_cancel_token_free)> token{
+            kjarni_cancel_token_new(), &kjarni_cancel_token_free};
+        StreamState state{&on_speech, nullptr};
+        KjarniErrorCode code;
+        {
+            std::stop_callback on_stop{stop, [&] { kjarni_cancel_token_cancel(token.get()); }};
+            code = kjarni_speaker_stream(handle_.get(), t.c_str(), &copts, &Speaker::on_speech, &state,
+                                         token.get());
+        }
+        if (state.error) std::rethrow_exception(state.error);
+        return detail::check(code);
+    }
+
+    /// The phonemes Kokoro reads for English `text` in a voice's English. Empty
+    /// `voice` for the speaker's.
+    [[nodiscard]] Result<std::string> phonemes(std::string_view text, std::string_view voice = {}) const {
+        const std::string t{text}, v{voice};
+        char* out = nullptr;
+        if (auto e = detail::check(
+                kjarni_speaker_phonemes(handle_.get(), t.c_str(), detail::or_null(v), &out));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return detail::adopt(out);
+    }
+
+    /// The speaker's voices, by name: "af_heart", "bm_george" and the rest.
+    [[nodiscard]] Result<std::vector<std::string>> voices() const {
+        detail::Owning<KjarniStringArray, kjarni_string_array_free> out;
+        if (auto e = detail::check(kjarni_speaker_voices(handle_.get(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<std::string> all;
+        all.reserve(out.raw().len);
+        for (std::size_t i = 0; i < out.raw().len; ++i) {
+            all.emplace_back(out.raw().strings[i] ? out.raw().strings[i] : "");
+        }
+        return all;
+    }
+
+    /// Samples per second of the speaker's audio.
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept {
+        return kjarni_speaker_sample_rate(handle_.get());
+    }
+
+private:
+    explicit Speaker(KjarniSpeaker* raw) noexcept : handle_(raw) {}
+
+    using SpeakFn = KjarniErrorCode (*)(const KjarniSpeaker*, const char*, const KjarniSpeakOptions*,
+                                       KjarniAudio*);
+
+    KjarniErrorCode run_speak(SpeakFn fn, const std::string& text, const SpeakOptions& opts,
+                             KjarniAudio& out) const {
+        const std::string v{opts.voice};
+        KjarniSpeakOptions copts{detail::or_null(v), opts.speed};
+        return fn(handle_.get(), text.c_str(), &copts, &out);
+    }
+
+    /// One `stream` call's handler and the exception it threw.
+    struct StreamState {
+        const std::function<bool(std::span<const float>, std::uint32_t)>* handler;
+        std::exception_ptr error;
+    };
+
+    static bool on_speech(const float* samples, std::size_t len, std::uint32_t sample_rate,
+                          void* user_data) noexcept {
+        auto* state = static_cast<StreamState*>(user_data);
+        if (state->error) return false;
+        try {
+            return (*state->handler)(std::span<const float>{samples, len}, sample_rate);
+        } catch (...) {
+            state->error = std::current_exception();
+            return false;
+        }
+    }
+
+    detail::Handle<KjarniSpeaker, kjarni_speaker_free> handle_;
+};
+
 #if defined(KJARNI_IMAGE_IO)
 // ─── Image search ────────────────────────────────────────────────
 

@@ -16,6 +16,7 @@
 
 #include "kjarni.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -28,6 +29,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -73,6 +75,8 @@ static_assert(std::is_move_constructible_v<kjarni::LiveTranscription>);
 static_assert(std::is_move_constructible_v<kjarni::Summarizer>);
 static_assert(std::is_move_constructible_v<kjarni::Translator>);
 static_assert(std::is_move_constructible_v<kjarni::Pronouncer>);
+static_assert(std::is_move_constructible_v<kjarni::Speaker>);
+static_assert(std::is_move_constructible_v<kjarni::Speech>);
 static_assert(std::is_move_constructible_v<kjarni::ImageIndex>);
 
 static_assert(!std::is_copy_constructible_v<kjarni::Embedder>);
@@ -88,6 +92,8 @@ static_assert(!std::is_copy_constructible_v<kjarni::LiveTranscription>);
 static_assert(!std::is_copy_constructible_v<kjarni::Summarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Translator>);
 static_assert(!std::is_copy_constructible_v<kjarni::Pronouncer>);
+static_assert(!std::is_copy_constructible_v<kjarni::Speaker>);
+static_assert(!std::is_copy_constructible_v<kjarni::Speech>);
 static_assert(!std::is_copy_constructible_v<kjarni::ImageIndex>);
 
 // A Result must not silently decay to bool in a condition where the value was meant.
@@ -939,6 +945,123 @@ void test_pronouncer() {
     ok(!kjarni::Pronouncer::create({.model = "flan-t5-base"}).has_value(), "a model that is not g2p fails");
 }
 
+// ─── Speaker ─────────────────────────────────────────────────────
+
+// The tiny random Kokoro kjarni-models tests with: voices `tiny_a` and
+// `tiny_b`, and no dictionaries, so it speaks phonemes only.
+kjarni::Speaker::Options tiny_speaker_opts() {
+    return {.model_path = (repo_root() / "crates/kjarni-models/src/models/kokoro/testdata").string(),
+            .voice = "tiny_a",
+            .fallback = false,
+            .quiet = true};
+}
+
+void test_speaker() {
+    section("speaker");
+
+    auto s = kjarni::Speaker::create(tiny_speaker_opts());
+    if (!s) { ok(false, "speaker loads"); return; }
+    ok(s->sample_rate() == 24'000, "sample rate is 24 kHz");
+
+    auto first = s->speak_phonemes("həlˈO wˈɜɹld.");
+    ok(first.has_value() && first->size() > 0, "phonemes are spoken");
+    if (first) ok(first->sample_rate() == 24'000, "speech is at the speaker's sample rate");
+
+    auto again = s->speak_phonemes("həlˈO wˈɜɹld.");
+    ok(again.has_value() && first.has_value() &&
+           std::ranges::equal(first->samples(), again->samples()),
+       "the same phonemes give the same audio");
+
+    auto quick = s->speak_phonemes("həlˈO wˈɜɹld.", {.speed = 2.0f});
+    ok(quick.has_value() && first.has_value() && quick->size() < first->size(),
+       "a higher speed gives shorter audio");
+
+    auto other_voice = s->speak_phonemes("həlˈO wˈɜɹld.", {.voice = "tiny_b"});
+    ok(other_voice.has_value() && first.has_value() &&
+           !std::ranges::equal(first->samples(), other_voice->samples()),
+       "another voice gives different audio");
+
+    if (first) {
+        auto wav = first->to_wav();
+        ok(wav.has_value() && wav->size() == 44 + 2 * first->size(), "WAV bytes have the expected size");
+        if (wav) ok(std::string(wav->begin(), wav->begin() + 4) == "RIFF", "WAV bytes start with RIFF");
+
+        TempDir dir{"kjarni_cpp_speech"};
+        const auto file = (dir.path / "hello.wav").string();
+        auto written = first->write_wav(file);
+        ok(written.has_value(), "a WAV file is written");
+        if (written && wav) {
+            std::ifstream in{file, std::ios::binary};
+            std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+            ok(bytes == *wav, "the file matches the in-memory WAV bytes");
+        }
+    }
+
+    auto voices = s->voices();
+    ok(voices.has_value() && *voices == std::vector<std::string>{"tiny_a", "tiny_b"},
+       "voices lists both tiny voices");
+
+    auto unknown_voice = s->speak_phonemes("ɐ", {.voice = "af_nobody"});
+    ok(!unknown_voice.has_value() && unknown_voice.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "an unknown voice is an invalid config");
+
+    auto nan_speed = s->speak_phonemes("ɐ", {.speed = std::numeric_limits<float>::quiet_NaN()});
+    ok(!nan_speed.has_value() && nan_speed.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a speed that is not a number is an invalid config");
+
+    auto empty = s->speak_phonemes("  ");
+    ok(!empty.has_value() && empty.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "blank phonemes are an invalid config");
+
+    // tiny_a speaks no language Kjarni reads text in.
+    auto text = s->speak("Hello.");
+    ok(!text.has_value() && text.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "text in an unsupported language is an invalid config");
+
+    auto phonemes_err = s->phonemes("Hello.");
+    ok(!phonemes_err.has_value() && phonemes_err.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "phonemes for an unsupported language is an invalid config");
+
+    // tiny_a speaks no language Kjarni reads text in, so streaming text fails
+    // before the callback is ever called.
+    auto never_called = s->stream("Hello.", [](std::span<const float>, std::uint32_t) {
+        ok(false, "the callback is not called for an unsupported language");
+        return true;
+    });
+    ok(!never_called.has_value() && never_called.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "streaming an unsupported language is an invalid config");
+}
+
+void test_speaker_streaming() {
+    auto have = kjarni::models::is_downloaded("kokoro-82m");
+    if (!have || !*have) {
+        ok(true, "skipping: kokoro-82m is not downloaded");
+        return;
+    }
+    section("speaker streaming");
+
+    auto s = kjarni::Speaker::create({.quiet = true});
+    if (!s) { ok(false, "speaker loads"); return; }
+
+    std::string text = "The quick brown fox jumps over the lazy dog. ";
+    for (int i = 0; i < 19; i++) text += text.substr(0, 46);
+
+    std::vector<float> streamed;
+    auto stopped = s->stream(text, [&](std::span<const float> samples, std::uint32_t) {
+        streamed.insert(streamed.end(), samples.begin(), samples.end());
+        return false;
+    });
+    ok(stopped.has_value(), "returning false from the callback stops without an error");
+    ok(!streamed.empty(), "the callback saw a piece before stopping");
+
+    std::stop_source source;
+    source.request_stop();
+    auto cancelled = s->stream(
+        text, [](std::span<const float>, std::uint32_t) { return true; }, {}, source.get_token());
+    ok(!cancelled.has_value() && cancelled.error().code() == KJARNI_ERROR_CODE_CANCELLED,
+       "a cancelled stop token cancels the stream");
+}
+
 // ─── Image search ────────────────────────────────────────────────
 
 void test_image_index() {
@@ -1099,6 +1222,8 @@ int main() {
     test_summarizer();
     test_translator();
     test_pronouncer();
+    test_speaker();
+    test_speaker_streaming();
     test_image_index();
     test_quantized_chat();
     test_conversation();

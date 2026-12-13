@@ -4,9 +4,10 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use kjarni_transformers::common::{DecodingStrategy, GenerationConfig};
+use kjarni_transformers::common::{DecodingStrategy, GenerationConfig, HFGenerationConfig};
 use kjarni_transformers::encoder_decoder::{EncoderDecoderGenerator, EncoderDecoderLanguageModel};
 use kjarni_transformers::models::ModelType;
+use kjarni_transformers::pipeline::Seq2SeqLoader;
 use kjarni_transformers::traits::Device;
 
 use super::Fallback;
@@ -122,6 +123,18 @@ impl Byt5Fallback {
             config,
             british,
         })
+    }
+
+    /// byt5-g2p from a folder, such as its place in the cache, on the CPU.
+    pub fn from_folder(dir: &std::path::Path, british: bool) -> Result<Self> {
+        let model: T5Model = Seq2SeqLoader::load_from_pretrained(
+            dir,
+            Device::Cpu,
+            None,
+            None,
+            HFGenerationConfig::load_or_default(dir),
+        )?;
+        Self::new(model, british)
     }
 
     /// byt5-g2p from the registry, downloaded on first use, on the CPU.

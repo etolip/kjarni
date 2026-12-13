@@ -1,7 +1,7 @@
 // Package kjarni runs transformer models inside your Go program: text
 // classification, embeddings, semantic search, reranking, chat, speech to text,
-// summarization, translation, pronunciation and image search, with the same
-// output as PyTorch and no Python or server. Kjarni is a transformer inference
+// text to speech, summarization, translation, pronunciation and image search,
+// with the same output as PyTorch and no Python or server. Kjarni is a transformer inference
 // library; this package calls its native library. Models download
 // automatically on first use and are cached on disk, so everything after that
 // works offline.
@@ -36,6 +36,10 @@
 //
 //	pr, _ := kjarni.NewPronouncer("")
 //	ipa, _ := pr.Pronounce("barbecued", "eng-us") // ˈbɑɹbɪkˌjud
+//
+//	sp, _ := kjarni.NewSpeaker("", kjarni.WithVoice("bm_george"))
+//	speech, _ := sp.Speak("The train leaves at 6:45.")
+//	speech.Save("train.wav")
 //
 //	photos, _ := kjarni.NewImageIndex("")
 //	photos.AddDirectory("Pictures")

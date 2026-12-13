@@ -188,6 +188,22 @@ print(p.pronounce_batch(["þjóðvegur", "Reykjavík"], "ice"))  # ['θjouðvɛ�
 The language is a CharsiuG2P code, such as `eng-us`, `eng-uk`, `ice`, `ger`, `fra`
 or `spa`. Decoding is greedy, so the IPA is what transformers gives with one beam.
 
+## Text to speech
+
+```python
+from kjarni import Speaker
+
+s = Speaker()  # kokoro-82m, af_heart by default
+speech = s.speak("Hello from Kjarni.")
+speech.save("hello.wav")
+print(speech.duration)
+```
+
+`a…` voices speak American English and `b…` British; `s.voices` lists them all, and
+`s.phonemes(text)` shows what Kokoro reads. Voices in other languages speak
+`s.speak_phonemes(...)`, not English text. `s.stream(text)` yields each piece as it
+is made.
+
 ## Indexing and search
 
 For a corpus that outlives the process, `Indexer` builds an on-disk index and

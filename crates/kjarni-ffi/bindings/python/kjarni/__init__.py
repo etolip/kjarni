@@ -1,9 +1,9 @@
 """Kjarni: run transformer models inside your program.
 
 Embeddings, classification, reranking, search, chat, speech-to-text,
-summarization, translation, pronunciation and image search, on a native
-engine whose output matches PyTorch. Models download on first use and are
-cached, so everything after that works offline.
+text to speech, summarization, translation, pronunciation and image search,
+on a native engine whose output matches PyTorch. Models download on first use
+and are cached, so everything after that works offline.
 
     from kjarni import Embedder
 
@@ -24,6 +24,7 @@ from .transcriber import Transcriber, Transcript, Segment, Word, TranscriptionPr
 from .summarizer import Summarizer
 from .translator import Translator
 from .pronouncer import Pronouncer
+from .speaker import Speaker, Speech
 from .image_index import ImageIndex, ImageHit, ScanReport
 from ._ffi import version, KjarniException
 
@@ -55,6 +56,8 @@ __all__ = [
     "Transcript",
     "Segment",
     "Word",
+    "Speaker",
+    "Speech",
     "models",
     "DownloadProgress",
     "TranscriptionProgress",

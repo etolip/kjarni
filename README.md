@@ -13,7 +13,9 @@
 
 **Run transformer models inside your program, in any language. Same output as PyTorch.**
 
-Kjarni is a transformer inference library: local AI inference as one native engine for Python, C#, Go, C++, Rust and the browser. It runs embeddings, classification, reranking, semantic search, chat, speech to text, summarization, translation and image search on your CPU or GPU, downloads its own models, and works entirely on your machine. It is written from scratch in Rust and ships as a single shared library.
+Kjarni is an open-source inference engine written in Rust. It runs language, speech and vision models locally, with task-level APIs for applications in Rust, Python, C#, Go and C++.
+
+Use one engine for transcription, embeddings, search and local generation, without a separate inference server. It implements its own compute backends and model architectures, downloads its own models, and ships as a single native library that works entirely on your machine.
 
 ## Try it in 30 seconds
 
@@ -237,6 +239,7 @@ same input gives byte-identical output in all of them, which the tests check.
 | Summarization | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Translation | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Pronunciation (word to IPA) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| Text to speech (Kokoro) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Image search by description (CLIP) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 
 The browser build covers the encoder and chat paths; Whisper, the seq2seq models and
@@ -450,6 +453,18 @@ using var toxic = new Classifier("toxic-bert");
 Console.WriteLine(toxic.Classify("You are an idiot").ToDetailedString());
 ```
 
+### Text to speech
+
+```csharp
+using var speaker = new Speaker();                      // kokoro-82m
+speaker.Speak("Hello from Kjarni.").Save("hello.wav");
+```
+
+```bash
+kjarni speak "Hello from Kjarni." -o hello.wav
+kjarni speak --voice bm_george "Good afternoon."         # plays aloud
+```
+
 ### From the command line
 
 The CLI exposes the same capabilities, reads from stdin, and writes JSON — so it pipes like any UNIX tool.
@@ -520,6 +535,7 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Instruction / seq2seq | `flan-t5-base` | `google/flan-t5-base` | 250 MB |
 | Instruction / seq2seq | `flan-t5-large` | `google/flan-t5-large` | 780 MB |
 | Grapheme-to-phoneme (word to IPA, about 100 languages); `kjarni pronounce --lang eng-us barbecued` | `byt5-g2p` | `kjarni-ai/g2p_multilingual_byT5_small_100` | 1.2 GB |
+| Text-to-speech (American and British English); `kjarni speak "Hello from Kjarni." -o hello.wav` | `kokoro-82m` | `kjarni-ai/Kokoro-82M` | 330 MB |
 
 \* Downloaded from a safetensors conversion mirrored under [`olafuraron`](https://huggingface.co/olafuraron) or [`kjarni-ai`](https://huggingface.co/kjarni-ai); the upstream model and its license are unchanged.
 

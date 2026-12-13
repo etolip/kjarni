@@ -227,6 +227,11 @@ typedef struct KjarniReranker KjarniReranker;
 typedef struct KjarniSearcher KjarniSearcher;
 
 /**
+ * Opaque handle to a Speaker.
+ */
+typedef struct KjarniSpeaker KjarniSpeaker;
+
+/**
  * Opaque handle to a Summarizer.
  */
 typedef struct KjarniSummarizer KjarniSummarizer;
@@ -828,6 +833,89 @@ typedef struct KjarniSearcherConfig {
   uintptr_t default_top_k;
   int32_t quiet;
 } KjarniSearcherConfig;
+
+/**
+ * Configuration for a Speaker.
+ */
+typedef struct KjarniSpeakerConfig {
+  /**
+   * Kokoro runs on the CPU for now, whatever is set here.
+   */
+  enum KjarniDevice device;
+  const char *cache_dir;
+  /**
+   * Model name. Null for "kokoro-82m", the only one in the registry.
+   */
+  const char *model_name;
+  /**
+   * Folder holding Kokoro, used instead of `model_name`: hexgrad/Kokoro-82M
+   * as it ships, or kjarni-ai/Kokoro-82M's layout. Text needs the English
+   * dictionaries only the latter has; phonemes do not. Null uses the registry.
+   */
+  const char *model_path;
+  /**
+   * The voice a call without one speaks in. Null for "af_heart". Voices
+   * starting with `a` speak American English and `b` British; several
+   * separated by commas are mixed.
+   */
+  const char *voice;
+  /**
+   * How fast a call without a speed speaks: above 1 is faster. 0 or below
+   * for 1.
+   */
+  float speed;
+  /**
+   * Non-zero reads words the dictionaries lack, names mostly, with
+   * byt5-g2p (1.2 GB, downloaded with the model). 0 leaves them out.
+   */
+  int32_t fallback;
+  /**
+   * The seed of the noise the voice is made from. The same seed, text and
+   * voice give the same audio.
+   */
+  uint64_t seed;
+  /**
+   * Non-zero suppresses progress output.
+   */
+  int32_t quiet;
+} KjarniSpeakerConfig;
+
+/**
+ * What one call may set differently from the speaker's configuration.
+ */
+typedef struct KjarniSpeakOptions {
+  /**
+   * A voice, such as "bm_george"; several separated by commas are mixed.
+   * Null for the speaker's.
+   */
+  const char *voice;
+  /**
+   * Above 1 speaks faster. 0 or below for the speaker's.
+   */
+  float speed;
+} KjarniSpeakOptions;
+
+/**
+ * Mono audio. Free with [`kjarni_audio_free`] when Kjarni made it.
+ */
+typedef struct KjarniAudio {
+  /**
+   * Samples in -1..1.
+   */
+  float *samples;
+  uintptr_t len;
+  uint32_t sample_rate;
+} KjarniAudio;
+
+/**
+ * Receives one piece of speech as it is made: `len` samples at `sample_rate`,
+ * valid only during the call, and the caller's `user_data`. Return false to
+ * stop.
+ */
+typedef bool (*KjarniSpeechCallbackFn)(const float *samples,
+                                       uintptr_t len,
+                                       uint32_t sample_rate,
+                                       void *user_data);
 
 /**
  * Configuration for a Summarizer.
@@ -2470,6 +2558,170 @@ uintptr_t kjarni_searcher_model_name(const struct KjarniSearcher *searcher,
 uintptr_t kjarni_searcher_reranker_model(const struct KjarniSearcher *searcher,
                                          char *buf,
                                          uintptr_t buf_len);
+
+/**
+ * Get default speaker configuration.
+ */
+struct KjarniSpeakerConfig kjarni_speaker_config_default(void);
+
+/**
+ * Get default speak options: the speaker's voice and speed.
+ */
+struct KjarniSpeakOptions kjarni_speak_options_default(void);
+
+/**
+ * Create a new Speaker. Downloads the model on first use, and byt5-g2p with
+ * it when `fallback` is set.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config whose strings
+ *   are null or nul-terminated.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_speaker_new(const struct KjarniSpeakerConfig *config,
+                                        struct KjarniSpeaker **out);
+
+/**
+ * Free a Speaker.
+ *
+ * # Safety
+ *
+ * - `speaker` must be null, or a handle from `kjarni_speaker_new` not already
+ *   freed.
+ */
+void kjarni_speaker_free(struct KjarniSpeaker *speaker);
+
+/**
+ * English text spoken in a voice's English: American for `a…` voices, British
+ * for `b…`. Long text is spoken a few sentences at a time and joined. A voice
+ * in another language, empty text, an unknown voice or a speed that is not a
+ * number fail with `KJARNI_ERROR_INVALID_CONFIG`.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle; `text` a nul-terminated string.
+ * - `options` must be null (the speaker's voice and speed) or point to valid
+ *   options whose voice is null or nul-terminated.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_audio_free` either way.
+ */
+enum KjarniErrorCode kjarni_speaker_speak(const struct KjarniSpeaker *speaker,
+                                          const char *text,
+                                          const struct KjarniSpeakOptions *options,
+                                          struct KjarniAudio *out);
+
+/**
+ * Phonemes, as `kjarni_speaker_phonemes` gives them or in another language's
+ * symbols Kokoro knows, spoken in any voice.
+ *
+ * # Safety
+ *
+ * As for `kjarni_speaker_speak`, with `phonemes` for `text`.
+ */
+enum KjarniErrorCode kjarni_speaker_speak_phonemes(const struct KjarniSpeaker *speaker,
+                                                   const char *phonemes,
+                                                   const struct KjarniSpeakOptions *options,
+                                                   struct KjarniAudio *out);
+
+/**
+ * English text spoken a few sentences at a time: `callback` gets each piece
+ * as soon as it is made, on the calling thread, so playing can start before
+ * the rest is made. Returning false from it stops, and the call returns
+ * `KJARNI_OK`. Once `cancel_token` is cancelled, from any thread, the call
+ * returns `KJARNI_ERROR_CANCELLED` before the next piece.
+ *
+ * # Safety
+ *
+ * - As for `kjarni_speaker_speak`.
+ * - `callback` must be safe to call with `user_data` for the length of the
+ *   call.
+ * - `cancel_token` must be null, or a live handle from
+ *   `kjarni_cancel_token_new` that is not freed during the call.
+ */
+enum KjarniErrorCode kjarni_speaker_stream(const struct KjarniSpeaker *speaker,
+                                           const char *text,
+                                           const struct KjarniSpeakOptions *options,
+                                           KjarniSpeechCallbackFn callback,
+                                           void *user_data,
+                                           const struct KjarniCancelToken *cancel_token);
+
+/**
+ * The phonemes Kokoro reads for English `text` in a voice's English. `voice`
+ * is null for the speaker's.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle; `text` a nul-terminated string; `voice`
+ *   null or a nul-terminated string.
+ * - `out` must be a valid, writable pointer. On success it receives a string the
+ *   caller frees with `kjarni_string_free`; on failure it is set to null.
+ */
+enum KjarniErrorCode kjarni_speaker_phonemes(const struct KjarniSpeaker *speaker,
+                                             const char *text,
+                                             const char *voice,
+                                             char **out);
+
+/**
+ * The speaker's voices, by name: "af_heart", "bm_george" and the rest.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle.
+ * - `out` must be a valid, writable pointer. On `KJARNI_OK` it receives an array
+ *   the caller frees with `kjarni_string_array_free`; on failure it is set empty.
+ */
+enum KjarniErrorCode kjarni_speaker_voices(const struct KjarniSpeaker *speaker,
+                                           struct KjarniStringArray *out);
+
+/**
+ * Samples per second of the speaker's audio; 0 for a null handle.
+ *
+ * # Safety
+ *
+ * - `speaker` must be null or a live handle.
+ */
+uint32_t kjarni_speaker_sample_rate(const struct KjarniSpeaker *speaker);
+
+/**
+ * Free audio Kjarni made.
+ *
+ * # Safety
+ *
+ * - `audio` must be a value written by a speak call, passed here exactly once.
+ */
+void kjarni_audio_free(struct KjarniAudio audio);
+
+/**
+ * Write audio as a mono 16-bit PCM WAV file of 44 + 2 × `len` bytes.
+ *
+ * # Safety
+ *
+ * - `audio` must point to audio whose `samples` holds `len` floats (null when
+ *   `len` is 0), such as one a speak call wrote.
+ * - `path` must be a nul-terminated string.
+ */
+enum KjarniErrorCode kjarni_audio_write_wav(const struct KjarniAudio *audio, const char *path);
+
+/**
+ * Audio as the bytes of a mono 16-bit PCM WAV file, 44 + 2 × `len` of them.
+ *
+ * `written` receives the size the file needs. With `out` null that is all,
+ * so a caller can ask for the size first; otherwise the file is written to
+ * `out` if `out_len` is at least that, and the call fails with
+ * `KJARNI_ERROR_INVALID_CONFIG` if not.
+ *
+ * # Safety
+ *
+ * - `audio` must point to audio whose `samples` holds `len` floats (null when
+ *   `len` is 0).
+ * - `out` must be null or point to `out_len` writable bytes.
+ * - `written` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_audio_to_wav(const struct KjarniAudio *audio,
+                                         uint8_t *out,
+                                         uintptr_t out_len,
+                                         uintptr_t *written);
 
 /**
  * Get default summarizer configuration.

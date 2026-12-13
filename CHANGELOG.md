@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Text to speech.** `kjarni::speaker::Speaker` speaks English text with
+  Kokoro-82M, in every binding and from the CLI. Long text is split into a
+  few sentences at a time and joined with a short crossfade; a stream gives
+  each piece as it is made so playing can start before the rest is ready.
+  Unknown words fall back to `byt5-g2p`, loaded on first use. `kjarni speak`
+  plays as it is made or writes `.wav` or raw 16-bit `.pcm` (other formats
+  are #445), and `kjarni serve` answers `/v1/audio/speech`. Fixes #397.
+
 ## 0.9.1
 
 - **English text to Kokoro's phonemes.** `EnglishG2p` (in `kjarni-models`,

@@ -347,6 +347,66 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Speak text aloud, or into a WAV file
+    ///
+    /// Kokoro-82M in American (a…) or British (b…) English voices. Plays the
+    /// speech as it is made unless -o names a file. Text comes from the
+    /// arguments, a file, or stdin.
+    Speak {
+        /// Text, or a file of it. Reads stdin if empty.
+        input: Vec<String>,
+
+        /// Write a .wav (or raw 16-bit .pcm) file instead of playing
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<String>,
+
+        /// Voice: af_heart, bm_george and the rest of --list-voices; several
+        /// separated by commas are mixed
+        #[arg(short, long, default_value = "af_heart")]
+        voice: String,
+
+        /// Speed: above 1 is faster
+        #[arg(short, long, default_value_t = 1.0)]
+        speed: f32,
+
+        /// Model to use
+        #[arg(short, long, default_value = "kokoro-82m")]
+        model: String,
+
+        /// Load Kokoro from a folder instead of the registry
+        #[arg(long, value_name = "DIR")]
+        model_path: Option<String>,
+
+        /// The input is Kokoro's phonemes rather than text, in any voice
+        #[arg(long)]
+        phonemes: bool,
+
+        /// Print the phonemes for the text and stop
+        #[arg(long)]
+        show_phonemes: bool,
+
+        /// List the voices and stop
+        #[arg(long)]
+        list_voices: bool,
+
+        /// Seed for the voice's noise: the same seed, text and voice give the
+        /// same audio
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+
+        /// Leave out words the dictionaries lack instead of asking byt5-g2p
+        #[arg(long)]
+        no_fallback: bool,
+
+        /// Use GPU (Kokoro runs on the CPU for now)
+        #[arg(long)]
+        gpu: bool,
+
+        /// Suppress progress messages
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Show a model's metadata, config and tensor layout
     Inspect {
         /// Path to a .gguf, a .safetensors directory, or a name in ~/.cache/kjarni
@@ -401,8 +461,8 @@ pub enum Commands {
     Mcp,
 
     /// Serve Kjarni over HTTP with an OpenAI-compatible API: chat, completions,
-    /// embeddings and speech-to-text, plus reranking, classification,
-    /// translation, summarization and entity recognition.
+    /// embeddings, speech-to-text and speech synthesis, plus reranking,
+    /// classification, translation, summarization and entity recognition.
     ///
     /// Any OpenAI client works by pointing its base URL at
     /// http://127.0.0.1:8080/v1. A request picks a model by its Kjarni name,
@@ -454,6 +514,10 @@ pub enum Commands {
         /// Default model for /v1/ner
         #[arg(long, value_name = "MODEL")]
         ner: Option<String>,
+
+        /// Default model for /v1/audio/speech
+        #[arg(long, value_name = "MODEL")]
+        speak: Option<String>,
 
         /// Load the models named by the flags above before taking requests,
         /// instead of on their first request

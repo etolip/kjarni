@@ -539,6 +539,7 @@ mod model_names {
             &d.transcribe,
             &d.summarize,
             &d.ner,
+            &d.speak,
         ] {
             assert!(
                 kjarni::ModelType::from_cli_name(name).is_some(),
@@ -962,6 +963,24 @@ mod http {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["error"]["param"], "file");
+    }
+
+    /// Empty input and an unsupported format are refused before any model
+    /// loads.
+    #[tokio::test]
+    async fn speech_needs_text_and_a_supported_format() {
+        let (status, body) = post(app(), "/v1/audio/speech", json!({ "input": "" })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["param"], "input");
+
+        let (status, body) = post(
+            app(),
+            "/v1/audio/speech",
+            json!({ "input": "Hello", "response_format": "mp3" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["param"], "response_format");
     }
 }
 
@@ -1689,6 +1708,47 @@ mod with_models {
         assert_eq!(status, StatusCode::OK);
         let srt = String::from_utf8(srt).unwrap();
         assert!(srt.starts_with("1\n00:00:"), "{srt}");
+    }
+
+    /// `/v1/audio/speech` gives back WAV bytes the library's own `Speaker`
+    /// would make for the same text and voice, and PCM for `response_format:
+    /// "pcm"`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads kokoro-82m"]
+    async fn speech_matches_the_library() {
+        let request = Request::post("/v1/audio/speech")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "input": "Hello world.", "voice": "af_heart" }).to_string(),
+            ))
+            .unwrap();
+        let (status, bytes) = send(app(), request).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(bytes.starts_with(b"RIFF"), "not a WAV file");
+
+        let speaker = kjarni::speaker::Speaker::builder("kokoro-82m")
+            .voice("af_heart")
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let want = speaker.speak("Hello world.").unwrap();
+        assert_eq!(bytes, want.to_wav());
+
+        let request = Request::post("/v1/audio/speech")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "input": "Hello world.",
+                    "voice": "af_heart",
+                    "response_format": "pcm",
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, pcm) = send(app(), request).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(pcm, want.to_pcm16());
     }
 
     /// A multipart upload of `file` from the repository's fixtures, with
