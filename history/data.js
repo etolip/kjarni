@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797087044658,
+  "lastUpdate": 1797160647308,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9624,6 +9624,66 @@ window.BENCHMARK_DATA = {
             "value": 27.28,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "12a5f0ccdfca4edf6d70b7f735aa44f662ebfb28",
+          "message": "Text to speech: Speaker API, bindings, kjarni speak and /v1/audio/speech (#454)\n\n* Speaker: text to speech from Rust, the CLI and the C API (work in progress)\n\nkjarni::speaker::Speaker speaks English text with Kokoro-82M: misaki's\nG2P with byt5-g2p, loaded on first use, for unknown words; long text in\npieces of a few sentences, joined with a 10 ms crossfade; a stream of\npieces; phonemes in any voice; a seed for repeatable audio. WAV and raw\nPCM writing in kjarni-transformers::audio.\n\nkjarni speak plays the speech as it is made (ALSA loaded at run time on\nLinux, cpal on macOS and Windows) or writes -o out.wav, with --voice,\n--speed, --phonemes, --show-phonemes, --list-voices and --no-fallback.\n\nThe C API, Python and Go wrappers are written; C# is written but not\ncompiled; C++ is not started. Part of #397.\n\n* Speaker: /v1/audio/speech, every binding, docs (#397)\n\nC++ wrapper (Speaker, Speech, SpeakerOptions) and tests; the C# and Go\ntests run and the Python tests run too, all against the tiny test\nKokoro folder and, where downloaded, kokoro-82m.\n\nkjarni serve answers /v1/audio/speech, OpenAI's shape, wav or pcm for\nnow (others are #445), reusing a pooled Speaker as the other endpoints\ndo; --speak sets its default model.\n\nREADME with the new pitch and kjarni speak examples, a speak section\nin AGENTS.md and the Python binding's README, and a changelog entry.\n\nFixes #397.",
+          "timestamp": "2026-12-13T10:45:27Z",
+          "tree_id": "ee457a7a8a15711450313c6c8ef1bd73791e5e0f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/12a5f0ccdfca4edf6d70b7f735aa44f662ebfb28"
+        },
+        "date": 1797160646442,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 692.11,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.994"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.37,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.986"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 407.51,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.994"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 22.38,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.014"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 557.46,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 39.55,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.019"
           }
         ]
       }
