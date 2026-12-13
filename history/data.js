@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797160647308,
+  "lastUpdate": 1797162325076,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9684,6 +9684,66 @@ window.BENCHMARK_DATA = {
             "value": 39.55,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.019"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3fb3edd2b6516344349b378aaa324df6886154dd",
+          "message": "Text to speech: Kokoro in CI, its own download tested (#453) (#455)\n\ncrates/kjarni-models/tests/kokoro.rs now loads kjarni-ai/Kokoro-82M\nthrough KokoroModel::from_registry, the download kjarni speak and the\nother bindings actually use, instead of fetching hexgrad's .pth and\n.pt voices by hand; it matches PyTorch exactly as before, confirming\nthe safetensors conversion is the same weights. The .pth path stays\ncovered on its own, on one case.\n\nkokoro-82m is downloaded in CI's test job, so the G2P comparison in\ntts::g2p::tests that needs lexicon_en.json runs for real there\ninstead of printing skipping:.\n\nThe README and HF card items in #453 were already done in #454.\n\nFixes #453.",
+          "timestamp": "2026-12-13T11:10:42Z",
+          "tree_id": "f2ed34585ce657cf49da820b598d1ef7b2689de8",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/3fb3edd2b6516344349b378aaa324df6886154dd"
+        },
+        "date": 1797162324480,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 501.55,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.87,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.994"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 423.89,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.940"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 32.01,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.230"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 470.48,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.11,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
           }
         ]
       }
