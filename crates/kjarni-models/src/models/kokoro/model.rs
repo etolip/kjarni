@@ -1,15 +1,19 @@
 //! Kokoro-82M: phonemes and a voice to 24 kHz speech, on the CPU.
 
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::bail;
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::models::registry::{
+    ModelArchitecture, ModelType, WeightsFormat, download_model_files, get_default_cache_dir,
+};
 use kjarni_transformers::{
     linear_layer::LinearLayer,
-    models::registry::{
-        ModelArchitecture, ModelType, WeightsFormat, download_model_files, get_default_cache_dir,
-    },
     weights::{ModelWeights, SafeTensorsLoader},
 };
 use ndarray::{Array2, ArrayView1, ArrayView2, Axis, s};
@@ -23,14 +27,15 @@ use super::text_encoder::TextEncoder;
 
 /// The file holding every voice, one tensor each, where config.json does not
 /// name it with `voices_name`.
+#[cfg(not(target_arch = "wasm32"))]
 const VOICES_FILE: &str = "voices.safetensors";
 
-/// Where a voice is: a tensor of that name in the voices file, or a file of
-/// its own.
-#[derive(Debug, Clone)]
-enum VoiceFile {
-    Shared(PathBuf),
-    Own(PathBuf),
+/// Where a voice is: a tensor of this name in a loaded set of weights, the
+/// voices file shared by every voice or a `.pt`/`.safetensors` of its own.
+#[derive(Clone)]
+struct VoiceFile {
+    weights: ModelWeights,
+    tensor: String,
 }
 
 /// A voice: a style vector for each phoneme count, `[counts, 2 * style]`.
@@ -77,6 +82,43 @@ pub struct Prosody {
     pub energy: Vec<f32>,
     /// The text encoder's features, one row per token.
     pub text: Array2<f32>,
+}
+
+impl Prosody {
+    /// The same prosody with each token lasting `durations` frames: a token's
+    /// F0 and energy are stretched or squeezed (nearest value) to its new
+    /// length, so the arrays stay consistent with the durations and
+    /// [`KokoroModel::decode`] accepts the result.
+    pub fn with_durations(&self, durations: &[usize]) -> Result<Prosody> {
+        ensure!(
+            durations.len() == self.durations.len(),
+            "{} durations for {} tokens",
+            durations.len(),
+            self.durations.len()
+        );
+        ensure!(
+            durations.iter().all(|&d| d >= 1),
+            "a token needs at least one frame"
+        );
+        let total: usize = durations.iter().sum();
+        let mut f0 = Vec::with_capacity(2 * total);
+        let mut energy = Vec::with_capacity(2 * total);
+        let mut pos = 0;
+        for (&old, &new) in self.durations.iter().zip(durations) {
+            for k in 0..2 * new {
+                let i = pos + k * old / new;
+                f0.push(self.f0[i]);
+                energy.push(self.energy[i]);
+            }
+            pos += 2 * old;
+        }
+        Ok(Prosody {
+            durations: durations.to_vec(),
+            f0,
+            energy,
+            text: self.text.clone(),
+        })
+    }
 }
 
 /// What [`KokoroModel::synthesize`] computed.
@@ -152,6 +194,7 @@ impl KokoroModel {
     /// safetensors file (the one `voices_name` in config.json names, or
     /// `voices.safetensors`), or a `voices` folder of `.pt` files, as
     /// hexgrad/Kokoro-82M has them, or `.safetensors` files.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_folder(dir: &Path) -> Result<Self> {
         let weights = if dir.join("model.safetensors").exists() {
             ModelWeights::new(dir)?
@@ -175,6 +218,7 @@ impl KokoroModel {
 
     /// Downloads `model_type` into the cache if it is not there yet, then
     /// loads it.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn from_registry(
         model_type: ModelType,
         cache_dir: Option<PathBuf>,
@@ -195,6 +239,26 @@ impl KokoroModel {
         )
         .await?;
         Self::from_folder(&model_dir)
+    }
+
+    /// Loads from bytes rather than a folder, for the browser: `config.json`
+    /// and `model.safetensors` as `kjarni-ai/Kokoro-82M` ships them, and the
+    /// voices file, one tensor per voice.
+    pub fn from_bytes(config_json: &str, weights: &[u8], voices: &[u8]) -> Result<Self> {
+        let weights = ModelWeights::from_safetensors_bytes(weights, config_json)?;
+        let config = KokoroConfig::from_json(weights.config_json())?;
+        let voices_weights = ModelWeights::from_safetensors_bytes(voices, "{}")?;
+        let mut by_name = BTreeMap::new();
+        for tensor in tensor_names(&voices_weights)? {
+            by_name.insert(
+                tensor.clone(),
+                VoiceFile {
+                    weights: voices_weights.clone(),
+                    tensor,
+                },
+            );
+        }
+        Self::load(&weights, config, by_name)
     }
 
     fn load(
@@ -457,13 +521,22 @@ fn tensor_names(weights: &ModelWeights) -> Result<Vec<String>> {
 }
 
 /// Voices by name: tensors in the voices file, or files in `voices/`.
+#[cfg(not(target_arch = "wasm32"))]
 fn find_voices(dir: &Path, file: &str) -> Result<BTreeMap<String, VoiceFile>> {
     let mut voices = BTreeMap::new();
     let file = dir.join(file);
     if file.exists() {
         let weights = ModelWeights::new(&file)?;
-        for name in tensor_names(&weights).with_context(|| format!("reading {}", file.display()))? {
-            voices.insert(name, VoiceFile::Shared(file.clone()));
+        for tensor in
+            tensor_names(&weights).with_context(|| format!("reading {}", file.display()))?
+        {
+            voices.insert(
+                tensor.clone(),
+                VoiceFile {
+                    weights: weights.clone(),
+                    tensor,
+                },
+            );
         }
     }
     let folder = dir.join("voices");
@@ -473,10 +546,24 @@ fn find_voices(dir: &Path, file: &str) -> Result<BTreeMap<String, VoiceFile>> {
             let ext = path.extension().and_then(|e| e.to_str());
             if matches!(ext, Some("pt" | "safetensors"))
                 && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                && !voices.contains_key(stem)
             {
-                voices
-                    .entry(stem.to_string())
-                    .or_insert(VoiceFile::Own(path));
+                let name = stem.to_string();
+                let weights = ModelWeights::new(&path)?;
+                let tensor = if ext == Some("pt") {
+                    // `torch.save(tensor)` gives its one tensor the empty name.
+                    String::new()
+                } else {
+                    match tensor_names(&weights)?.as_slice() {
+                        [one] => one.clone(),
+                        names => bail!(
+                            "{} holds {} tensors, not one voice",
+                            path.display(),
+                            names.len()
+                        ),
+                    }
+                };
+                voices.insert(name, VoiceFile { weights, tensor });
             }
         }
     }
@@ -486,25 +573,12 @@ fn find_voices(dir: &Path, file: &str) -> Result<BTreeMap<String, VoiceFile>> {
 /// A voice pack, `[counts, 1, 2 * style]` as hexgrad saves it, as
 /// `[counts, 2 * style]`.
 fn read_voice(file: &VoiceFile, name: &str) -> Result<Voice> {
-    let (VoiceFile::Shared(path) | VoiceFile::Own(path)) = file;
-    let weights = ModelWeights::new(path)?;
-    let tensor = if let VoiceFile::Shared(_) = file {
-        name.to_string()
-    } else if path.extension().is_some_and(|e| e == "pt") {
-        // `torch.save(tensor)` gives its one tensor the empty name.
-        String::new()
-    } else {
-        match tensor_names(&weights)?.as_slice() {
-            [one] => one.clone(),
-            names => bail!(
-                "{} holds {} tensors, not one voice",
-                path.display(),
-                names.len()
-            ),
-        }
-    };
-    let shape = weights.tensor_shape(&tensor)?;
-    let values = weights.get_typed_tensor(&tensor)?.to_array1_f32()?.to_vec();
+    let shape = file.weights.tensor_shape(&file.tensor)?;
+    let values = file
+        .weights
+        .get_typed_tensor(&file.tensor)?
+        .to_array1_f32()?
+        .to_vec();
     let counts = shape[0];
     let width: usize = shape[1..].iter().product();
     ensure!(

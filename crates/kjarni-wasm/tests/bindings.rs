@@ -653,3 +653,85 @@ fn transcriber_rejects_a_model_that_is_not_whisper() {
         .expect("a classifier is not Whisper");
     assert!(err.to_string().contains("not Whisper"), "{err}");
 }
+
+// ─── WasmSpeaker ─────────────────────────────────────────────────
+
+/// Kokoro's safetensors folder (config.json, model.safetensors,
+/// voices.safetensors, lexicon_en.json): `KJARNI_KOKORO_DIR`, or the cache.
+fn kokoro_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("KJARNI_KOKORO_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(|h| std::path::PathBuf::from(h).join(".cache/kjarni/kjarni-ai_Kokoro-82M"))
+        })?;
+    dir.join("lexicon_en.json").exists().then_some(dir)
+}
+
+fn load_speaker() -> Option<kjarni_wasm::WasmSpeaker> {
+    let dir = kokoro_dir()?;
+    let read = |f: &str| std::fs::read(dir.join(f)).unwrap();
+    let config = String::from_utf8(read("config.json")).unwrap();
+    let mut speaker = kjarni_wasm::WasmSpeaker::load_core(
+        &config,
+        &read("model.safetensors"),
+        &read("voices.safetensors"),
+    )
+    .expect("load speaker");
+    let lexicon = String::from_utf8(read("lexicon_en.json")).unwrap();
+    speaker
+        .load_lexicon_core(&lexicon, false)
+        .expect("load lexicon");
+    Some(speaker)
+}
+
+#[test]
+fn speaker_phonemizes_from_a_lexicon_string() {
+    let Some(speaker) = load_speaker() else {
+        return;
+    };
+    let p = speaker
+        .phonemize_core("I never said she stole the money.")
+        .unwrap();
+    assert_eq!(p, "ˌI nˈɛvəɹ sˈɛd ʃi stˈOl ðə mˈʌni.");
+}
+
+#[test]
+fn speaker_predict_then_decode_is_speak() {
+    let Some(speaker) = load_speaker() else {
+        return;
+    };
+    let p = speaker
+        .phonemize_core("I never said she stole the money.")
+        .unwrap();
+    let direct = speaker.speak_phonemes_core(&p, "af_heart", 1.0, 7).unwrap();
+    let prosody = speaker.predict_core(&p, "af_heart", 1.0).unwrap();
+    let split = speaker.decode_core(&prosody, 7).unwrap();
+    assert_eq!(direct, split, "predict + decode must equal speak_phonemes");
+}
+
+#[test]
+fn speaker_edits_change_the_audio_and_durations_stay_consistent() {
+    let Some(speaker) = load_speaker() else {
+        return;
+    };
+    let p = speaker.phonemize_core("I never said.").unwrap();
+    let mut prosody = speaker.predict_core(&p, "af_heart", 1.0).unwrap();
+    let before = speaker.decode_core(&prosody, 7).unwrap();
+    assert_eq!(prosody.symbols_core().len(), prosody.durations_core().len());
+
+    // Same durations through the resampler: nothing changes.
+    let same = prosody.durations_core();
+    prosody.set_durations_core(&same).unwrap();
+    assert_eq!(speaker.decode_core(&prosody, 7).unwrap(), before);
+
+    // Longer tokens: longer audio, and the arrays still decode.
+    let longer: Vec<u32> = same.iter().map(|d| d * 2).collect();
+    prosody.set_durations_core(&longer).unwrap();
+    assert_eq!(
+        prosody.f0_core().len(),
+        2 * longer.iter().sum::<u32>() as usize
+    );
+    let after = speaker.decode_core(&prosody, 7).unwrap();
+    assert!(after.len() > before.len() * 3 / 2);
+}

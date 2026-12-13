@@ -835,6 +835,293 @@ impl WasmTranscriber {
     }
 }
 
+// ─── WasmSpeaker ─────────────────────────────────────────────────
+
+/// Text to speech with Kokoro, on the CPU, in the page.
+///
+/// Loaded from bytes fetched separately, since there is no `.kjq` container for
+/// Kokoro yet: `config.json`'s text, `model.safetensors`, and the voices file
+/// `kjarni-ai/Kokoro-82M` ships beside them. Speaks phonemes, not English
+/// text: there is no English G2P in the browser yet either, so get phonemes
+/// from the native library, the CLI (`kjarni speak --show-phonemes`) or a
+/// server first.
+#[wasm_bindgen]
+pub struct WasmSpeaker {
+    model: kjarni_models::models::kokoro::KokoroModel,
+    g2p: Option<kjarni_models::tts::g2p::EnglishG2p>,
+}
+
+/// What Kokoro predicts for a phoneme string, open to edit: how many frames
+/// each token lasts, F0 (Hz, two values per frame, 0 where unvoiced) and
+/// energy (two values per frame). Edit, then pass to
+/// [`WasmSpeaker::decode`]. A frame is 25 ms.
+#[wasm_bindgen]
+pub struct WasmProsody {
+    prosody: kjarni_models::models::kokoro::Prosody,
+    style: Vec<f32>,
+    symbols: Vec<String>,
+}
+
+#[wasm_bindgen]
+impl WasmProsody {
+    /// Frames each token lasts; the first and last tokens are the boundary.
+    #[wasm_bindgen]
+    pub fn durations(&self) -> Vec<u32> {
+        self.prosody.durations.iter().map(|&d| d as u32).collect()
+    }
+
+    #[wasm_bindgen]
+    pub fn f0(&self) -> Vec<f32> {
+        self.prosody.f0.clone()
+    }
+
+    #[wasm_bindgen]
+    pub fn energy(&self) -> Vec<f32> {
+        self.prosody.energy.clone()
+    }
+
+    /// The phoneme each token is, `"$"` for the boundary at either end; a
+    /// phoneme Kokoro does not know is not here, as Kokoro drops it.
+    #[wasm_bindgen]
+    pub fn symbols(&self) -> Vec<String> {
+        self.symbols.clone()
+    }
+
+    /// Replaces F0; it needs two values per frame.
+    #[wasm_bindgen]
+    pub fn set_f0(&mut self, f0: Vec<f32>) -> Result<(), JsValue> {
+        if f0.len() != self.prosody.f0.len() {
+            return Err(JsValue::from_str(&format!(
+                "F0 needs {} values, not {}",
+                self.prosody.f0.len(),
+                f0.len()
+            )));
+        }
+        self.prosody.f0 = f0;
+        Ok(())
+    }
+
+    /// Replaces energy; it needs two values per frame.
+    #[wasm_bindgen]
+    pub fn set_energy(&mut self, energy: Vec<f32>) -> Result<(), JsValue> {
+        if energy.len() != self.prosody.energy.len() {
+            return Err(JsValue::from_str(&format!(
+                "energy needs {} values, not {}",
+                self.prosody.energy.len(),
+                energy.len()
+            )));
+        }
+        self.prosody.energy = energy;
+        Ok(())
+    }
+
+    /// Changes how long each token lasts (at least 1 frame each). F0 and
+    /// energy are stretched with it, so read them again afterwards.
+    #[wasm_bindgen]
+    pub fn set_durations(&mut self, durations: Vec<u32>) -> Result<(), JsValue> {
+        self.set_durations_core(&durations)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+}
+
+/// The prosody's logic, in plain Rust: see [`WasmClassifier`]'s note on why.
+impl WasmProsody {
+    pub fn durations_core(&self) -> Vec<u32> {
+        self.durations()
+    }
+
+    pub fn f0_core(&self) -> Vec<f32> {
+        self.f0()
+    }
+
+    pub fn symbols_core(&self) -> Vec<String> {
+        self.symbols()
+    }
+
+    pub fn set_durations_core(&mut self, durations: &[u32]) -> anyhow::Result<()> {
+        let durations: Vec<usize> = durations.iter().map(|&d| d as usize).collect();
+        self.prosody = self.prosody.with_durations(&durations)?;
+        Ok(())
+    }
+}
+
+#[wasm_bindgen]
+impl WasmSpeaker {
+    /// Loads Kokoro from its weights and voices, in memory.
+    #[wasm_bindgen]
+    pub fn load(config_json: &str, weights: &[u8], voices: &[u8]) -> Result<WasmSpeaker, JsValue> {
+        WasmSpeaker::load_core(config_json, weights, voices)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Phonemes spoken in `voice` at `speed` (above 1 is faster; 0 or below
+    /// uses 1), 24 kHz mono samples. The same phonemes, voice, speed and seed
+    /// give the same audio.
+    #[wasm_bindgen]
+    pub fn speak_phonemes(
+        &self,
+        phonemes: &str,
+        voice: &str,
+        speed: f32,
+        seed: u32,
+    ) -> Result<Vec<f32>, JsValue> {
+        self.speak_phonemes_core(phonemes, voice, speed, seed)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Loads misaki's English dictionaries (`lexicon_en.json`) so
+    /// [`Self::phonemize`] and [`Self::speak`] can read text. `british` picks
+    /// the accent; use it with `b…` voices. A word the dictionaries lack is
+    /// left out.
+    #[wasm_bindgen]
+    pub fn load_lexicon(&mut self, lexicon_json: &str, british: bool) -> Result<(), JsValue> {
+        self.load_lexicon_core(lexicon_json, british)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// English text as Kokoro's phonemes.
+    #[wasm_bindgen]
+    pub fn phonemize(&self, text: &str) -> Result<String, JsValue> {
+        self.phonemize_core(text)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// English text spoken in `voice`: [`Self::phonemize`], then
+    /// [`Self::speak_phonemes`].
+    #[wasm_bindgen]
+    pub fn speak(
+        &self,
+        text: &str,
+        voice: &str,
+        speed: f32,
+        seed: u32,
+    ) -> Result<Vec<f32>, JsValue> {
+        let phonemes = self.phonemize(text)?;
+        self.speak_phonemes(&phonemes, voice, speed, seed)
+    }
+
+    /// The first half of speaking: what Kokoro predicts for `phonemes`, to
+    /// edit and hand to [`Self::decode`].
+    #[wasm_bindgen]
+    pub fn predict(&self, phonemes: &str, voice: &str, speed: f32) -> Result<WasmProsody, JsValue> {
+        self.predict_core(phonemes, voice, speed)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// The second half: 24 kHz samples from (edited) prosody. The same
+    /// prosody, voice and seed give the same audio.
+    #[wasm_bindgen]
+    pub fn decode(&self, prosody: &WasmProsody, seed: u32) -> Result<Vec<f32>, JsValue> {
+        self.decode_core(prosody, seed)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// The voices found in the voices file, by name: `"af_heart"`,
+    /// `"bm_george"` and the rest.
+    #[wasm_bindgen]
+    pub fn voices(&self) -> Vec<String> {
+        self.model.voices().map(str::to_string).collect()
+    }
+
+    /// Samples per second of the audio `speak_phonemes` gives.
+    #[wasm_bindgen]
+    pub fn sample_rate(&self) -> u32 {
+        self.model.sample_rate()
+    }
+}
+
+/// Kokoro's logic, in plain Rust: see [`WasmClassifier`]'s note on why.
+impl WasmSpeaker {
+    pub fn load_core(config_json: &str, weights: &[u8], voices: &[u8]) -> anyhow::Result<Self> {
+        let t0 = now_ms();
+        let model =
+            kjarni_models::models::kokoro::KokoroModel::from_bytes(config_json, weights, voices)?;
+        klog!("WasmSpeaker::load: {:.1}ms", now_ms() - t0);
+        Ok(WasmSpeaker { model, g2p: None })
+    }
+
+    pub fn load_lexicon_core(&mut self, lexicon_json: &str, british: bool) -> anyhow::Result<()> {
+        let t0 = now_ms();
+        self.g2p = Some(kjarni_models::tts::g2p::EnglishG2p::from_json(
+            lexicon_json,
+            british,
+            None,
+        )?);
+        klog!("WasmSpeaker::load_lexicon: {:.1}ms", now_ms() - t0);
+        Ok(())
+    }
+
+    pub fn phonemize_core(&self, text: &str) -> anyhow::Result<String> {
+        self.g2p
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("no lexicon: call load_lexicon first"))?
+            .phonemize(text)
+    }
+
+    pub fn predict_core(
+        &self,
+        phonemes: &str,
+        voice: &str,
+        speed: f32,
+    ) -> anyhow::Result<WasmProsody> {
+        let t0 = now_ms();
+        let voice = self.model.voice(voice)?;
+        let ids = self.model.tokenize(phonemes)?;
+        let style = voice.style(phonemes.chars().count()).to_owned();
+        let speed = if speed > 0.0 { speed } else { 1.0 };
+        let prosody = self.model.predict(&ids, style.view(), speed)?;
+        let mut symbols = vec!["$".to_string()];
+        for c in phonemes.chars() {
+            if self.model.tokenize(&c.to_string())?.len() > 2 {
+                symbols.push(c.to_string());
+            }
+        }
+        symbols.push("$".to_string());
+        klog!("WasmSpeaker::predict: {:.1}ms", now_ms() - t0);
+        Ok(WasmProsody {
+            prosody,
+            style: style.to_vec(),
+            symbols,
+        })
+    }
+
+    pub fn decode_core(&self, prosody: &WasmProsody, seed: u32) -> anyhow::Result<Vec<f32>> {
+        let t0 = now_ms();
+        let style = ndarray::Array1::from(prosody.style.clone());
+        let audio = self.model.decode(
+            &prosody.prosody,
+            style.view(),
+            kjarni_models::models::kokoro::Noise::Seed(seed as u64),
+        )?;
+        klog!("WasmSpeaker::decode: {:.1}ms", now_ms() - t0);
+        Ok(audio)
+    }
+
+    pub fn speak_phonemes_core(
+        &self,
+        phonemes: &str,
+        voice: &str,
+        speed: f32,
+        seed: u32,
+    ) -> anyhow::Result<Vec<f32>> {
+        let t0 = now_ms();
+        let voice = self.model.voice(voice)?;
+        let speed = if speed > 0.0 { speed } else { 1.0 };
+        let synthesis = self.model.synthesize(
+            phonemes,
+            &voice,
+            speed,
+            kjarni_models::models::kokoro::Noise::Seed(seed as u64),
+        )?;
+        klog!(
+            "WasmSpeaker::speak_phonemes: {:.1}s of audio in {:.1}ms",
+            synthesis.audio.len() as f32 / self.model.sample_rate() as f32,
+            now_ms() - t0
+        );
+        Ok(synthesis.audio)
+    }
+}
+
 // ─── WasmChat ────────────────────────────────────────────────────
 
 /// A local language model running in the browser.

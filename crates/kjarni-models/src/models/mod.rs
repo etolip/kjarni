@@ -9,7 +9,6 @@ pub mod llama;
 pub mod bart;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gpt2;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod kokoro;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kyutai_stt;

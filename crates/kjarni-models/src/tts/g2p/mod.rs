@@ -8,6 +8,7 @@
 //! read aloud. A word no dictionary has goes to a [`Fallback`], where misaki
 //! asks espeak-ng; [`byt5::Byt5Fallback`] asks byt5-g2p.
 
+#[cfg(not(target_arch = "wasm32"))]
 pub mod byt5;
 pub mod lexicon;
 pub mod normalize;
@@ -17,9 +18,12 @@ pub mod token;
 #[cfg(test)]
 mod tests;
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
-use anyhow::{Context, Result};
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::Context;
+use anyhow::Result;
 
 use lexicon::{CONSONANTS, Dictionaries, Lexicon, PRIMARY, apply_stress, is_vowel, stress_weight};
 use token::{Token, TokenContext, subtokenize, tokenize};
@@ -328,7 +332,18 @@ impl EnglishG2p {
         }
     }
 
+    /// From misaki's four dictionaries as one JSON string, as the browser has
+    /// them.
+    pub fn from_json(
+        json: &str,
+        british: bool,
+        fallback: Option<Box<dyn Fallback>>,
+    ) -> Result<Self> {
+        Ok(Self::new(Dictionaries::from_json(json)?, british, fallback))
+    }
+
     /// From the JSON file of misaki's four dictionaries.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_file(
         path: &Path,
         british: bool,
@@ -446,6 +461,7 @@ impl EnglishG2p {
 
 /// Where Kokoro's English dictionaries are beside its weights: the file
 /// `lexicon_name` in config.json names, or `lexicon_en.json`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn lexicon_file(model_dir: &Path) -> Result<std::path::PathBuf> {
     let config: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(model_dir.join("config.json"))

@@ -75,7 +75,7 @@ fn gemm_nt(c: &mut [f32], a: &[f32], b: &[f32], m: usize, k: usize, n: usize, ad
         faer::MatRef::from_row_major_slice(a, m, k),
         faer::MatRef::from_row_major_slice(b, n, k).transpose(),
         1.0f32,
-        faer::Par::rayon(0),
+        kjarni_transformers::utils::faer_par(),
     );
 }
 

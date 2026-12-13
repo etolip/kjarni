@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Kokoro in the browser.** `WasmSpeaker` in `kjarni-wasm` loads Kokoro-82M
+  from bytes (`config.json`, `model.safetensors` and the voices file as
+  `kjarni-ai/Kokoro-82M` ships them) and speaks English text: `load_lexicon`
+  takes misaki's dictionaries (`lexicon_en.json`), `phonemize` and `speak`
+  turn text into phonemes and audio, the same phonemes as native. `predict`
+  and `decode` split speaking in two, so what Kokoro predicts can be edited
+  between them: `WasmProsody` gives each token's duration, F0 and energy and
+  the phoneme each token is, with `set_f0`, `set_energy` and `set_durations`
+  (F0 and energy stretch with the durations). The same seed gives the same
+  audio. Words the dictionaries lack are left out, as there is no byt5-g2p
+  in the browser. Decoding is slow there for now, about 15 s for a short
+  sentence against 0.5 s natively, so it suits "edit, then render" rather
+  than live dragging. `kokoro_xray`, an example in `kjarni-models`, edits
+  pitch, energy and durations on the CPU and writes a WAV for each (#456).
+
 - **Text to speech.** `kjarni::speaker::Speaker` speaks English text with
   Kokoro-82M, in every binding and from the CLI. Long text is split into a
   few sentences at a time and joined with a short crossfade; a stream gives
