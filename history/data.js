@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797162325076,
+  "lastUpdate": 1797197330065,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9744,6 +9744,66 @@ window.BENCHMARK_DATA = {
             "value": 27.11,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5509bade1473c16c87a2e99d0eeab361ddd3b724",
+          "message": "Kokoro in the browser: WasmSpeaker with text input and editable prosody (#456)\n\n* WIP: kokoro in WASM\n\n* Kokoro in WASM: compile on native and wasm32, X-ray prosody-editing example\n\n* kjarni-wasm: WasmSpeaker text input, editable prosody (predict/decode), G2P on wasm32\n\n* Kokoro in WASM: tidy cfg-gated imports, changelog",
+          "timestamp": "2026-12-13T21:06:44Z",
+          "tree_id": "4817900049cc7098ba80d04f88879ad5ae978975",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/5509bade1473c16c87a2e99d0eeab361ddd3b724"
+        },
+        "date": 1797197329460,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 660.82,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 59.52,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.993"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 443.64,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.157"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 22.28,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.967"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 558.17,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 37.61,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.978"
           }
         ]
       }
