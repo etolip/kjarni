@@ -2,12 +2,15 @@
 //! `crates/kjarni/tests/parity/kokoro-82m.json`, written by `tts.py` there
 //! with kokoro 0.9.4 in float32 on the CPU, and the same noise.
 //!
-//! The checkpoint is hexgrad's as it ships, a `.pth` and `.pt` voices,
-//! fetched at the commit the references name.
+//! The weights are the download Kjarni ships, `kjarni-ai/Kokoro-82M`, a
+//! safetensors conversion of the `.pth` checkpoint the references name at
+//! its commit; `loads_hexgrads_pth_checkpoint` below covers that `.pth`
+//! path directly, on a single case.
 
 use std::path::{Path, PathBuf};
 
 use kjarni_models::models::kokoro::{KokoroModel, Noise, Prosody};
+use kjarni_transformers::models::ModelType;
 use kjarni_transformers::models::registry::{download_file, get_default_cache_dir};
 use serde::Deserialize;
 use tokio::sync::OnceCell;
@@ -55,32 +58,47 @@ fn reference() -> Reference {
 
 static MODEL: OnceCell<KokoroModel> = OnceCell::const_new();
 
-/// hexgrad's repository at the references' commit, with their voices.
+/// The download Kjarni ships, `kjarni-ai/Kokoro-82M`.
 async fn model() -> &'static KokoroModel {
     MODEL
         .get_or_init(|| async {
-            let r = reference();
-            let dir: PathBuf = get_default_cache_dir().join("hexgrad_Kokoro-82M");
-            std::fs::create_dir_all(dir.join("voices")).unwrap();
-            let base = format!(
-                "https://huggingface.co/{}/resolve/{}/",
-                r.source.repo, r.source.commit
-            );
-            let mut files = vec!["config.json".to_string(), r.source.checkpoint.clone()];
-            for case in &r.cases {
-                let voice = format!("voices/{}.pt", case.voice);
-                if !files.contains(&voice) {
-                    files.push(voice);
-                }
-            }
-            for file in files {
-                download_file(&dir, &file, &format!("{base}{file}"), true)
-                    .await
-                    .unwrap();
-            }
-            KokoroModel::from_folder(&dir).unwrap()
+            KokoroModel::from_registry(ModelType::Kokoro82M, None, true)
+                .await
+                .unwrap()
         })
         .await
+}
+
+/// hexgrad's `.pth` checkpoint loads and speaks, at the references' commit so
+/// the download is pinned; not checked against PyTorch here, which the
+/// safetensors tests below already do for the same weights.
+#[tokio::test]
+#[ignore = "downloads hexgrad/Kokoro-82M (355 MB)"]
+async fn loads_hexgrads_pth_checkpoint() {
+    let r = reference();
+    let case = &r.cases[0];
+    let dir: PathBuf = get_default_cache_dir().join("hexgrad_Kokoro-82M");
+    std::fs::create_dir_all(dir.join("voices")).unwrap();
+    let base = format!(
+        "https://huggingface.co/{}/resolve/{}/",
+        r.source.repo, r.source.commit
+    );
+    for file in ["config.json".to_string(), r.source.checkpoint.clone()] {
+        download_file(&dir, &file, &format!("{base}{file}"), true)
+            .await
+            .unwrap();
+    }
+    let voice = format!("voices/{}.pt", case.voice);
+    download_file(&dir, &voice, &format!("{base}{voice}"), true)
+        .await
+        .unwrap();
+
+    let model = KokoroModel::from_folder(&dir).unwrap();
+    let voice = model.voice(&case.voice).unwrap();
+    let out = model
+        .synthesize(&case.phonemes, &voice, r.speed, Noise::Seed(case.seed))
+        .unwrap();
+    assert_eq!(out.audio.len(), case.samples);
 }
 
 fn every(audio: &[f32], stride: usize) -> Vec<f32> {
