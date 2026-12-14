@@ -64,6 +64,26 @@ pub fn linear(weights: &ModelWeights, name: &str) -> Result<LinearLayer> {
 
 /// `c = a · bᵀ`, or `c += a · bᵀ`, on row-major slices: `a` is
 /// `[m, k]`, `b` `[n, k]` and `c` `[m, n]`.
+///
+/// In the browser build this is Kjarni's SIMD128 kernel, several times faster
+/// there than faer's; natively it is faer, multi-threaded.
+#[cfg(target_arch = "wasm32")]
+fn gemm_nt(c: &mut [f32], a: &[f32], b: &[f32], m: usize, k: usize, n: usize, add: bool) {
+    let product = kjarni_transformers::cpu::ops::matmul::matmul_2d_cpu_f32(
+        &ndarray::ArrayView2::from_shape((m, k), a).expect("a is [m, k]"),
+        &ndarray::ArrayView2::from_shape((n, k), b).expect("b is [n, k]"),
+    );
+    let product = product.as_slice().expect("standard layout");
+    if add {
+        c.iter_mut().zip(product).for_each(|(c, p)| *c += p);
+    } else {
+        c.copy_from_slice(product);
+    }
+}
+
+/// `c = a · bᵀ`, or `c += a · bᵀ`, on row-major slices: `a` is
+/// `[m, k]`, `b` `[n, k]` and `c` `[m, n]`.
+#[cfg(not(target_arch = "wasm32"))]
 fn gemm_nt(c: &mut [f32], a: &[f32], b: &[f32], m: usize, k: usize, n: usize, add: bool) {
     faer::linalg::matmul::matmul(
         faer::MatMut::from_row_major_slice_mut(c, m, n),

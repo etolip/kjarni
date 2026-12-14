@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Kokoro decodes about three times faster in the browser.** The decoder's
+  convolutions now use Kjarni's own SIMD128 matrix kernel in the wasm build,
+  as the other browser models do; the general-purpose one they used ran at
+  about a quarter of its speed there. 2.4 s of speech decodes in 5.1 s in
+  Node instead of 16.9 s, and the audio is the same to -51 dB. Native builds
+  are unchanged. The browser test now speaks with the tiny Kokoro and checks
+  the audio against PyTorch's.
+
 - **Kokoro in the browser.** `WasmSpeaker` in `kjarni-wasm` loads Kokoro-82M
   from bytes (`config.json`, `model.safetensors` and the voices file as
   `kjarni-ai/Kokoro-82M` ships them) and speaks English text: `load_lexicon`

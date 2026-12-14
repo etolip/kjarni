@@ -20,6 +20,7 @@ import { chromium } from "playwright";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg");
 const modelDir = process.env.KJARNI_KJQ_DIR;
+const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
 
 if (!modelDir) {
   console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
@@ -34,6 +35,7 @@ const MIME = {
   ".js": "text/javascript; charset=utf-8",
   ".wasm": "application/wasm",
   ".kjq": "application/octet-stream",
+  ".json": "application/json",
 };
 
 const server = createServer(async (req, res) => {
@@ -41,6 +43,7 @@ const server = createServer(async (req, res) => {
   let file;
   if (url.pathname.startsWith("/pkg/")) file = join(pkgDir, basename(url.pathname));
   else if (url.pathname.startsWith("/models/")) file = join(modelDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
   else file = join(here, "harness.html");
 
   try {
@@ -79,6 +82,12 @@ try {
 
   check(pageErrors.length === 0, "page loads without errors", pageErrors.join("; "));
   check(result.missing.length === 0, "every expected class is exported", `missing: ${result.missing}`);
+  check(result.kokoro.length > 0, "the tiny Kokoro has a case to speak");
+  for (const k of result.kokoro) {
+    // The bound the native test uses for the same comparison, end to end.
+    check(k.off < 1e-4 * k.peak, `tiny Kokoro speaks "${k.phonemes}" as PyTorch does`,
+      `off by ${k.off}, peak ${k.peak}`);
+  }
   check(result.dim === 384, "MiniLM returns 384 dimensions", `got ${result.dim}`);
   check(result.related > 0.7, "doctor ~ physician", `cosine ${result.related.toFixed(4)}`);
   check(result.unrelated < 0.4, "doctor !~ banana", `cosine ${result.unrelated.toFixed(4)}`);

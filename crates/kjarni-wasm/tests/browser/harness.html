@@ -9,7 +9,7 @@
 <script type="module">
   import init, {
     WasmModel, WasmReranker, WasmClassifier, WasmChat, WasmSearch, WasmIndexBuilder,
-    WasmTranscriber, decode_audio_file,
+    WasmTranscriber, WasmSpeaker, decode_audio_file,
   } from "/pkg/kjarni_wasm.js";
 
   // Named exports are checked by reference: a bundle built from stale sources
@@ -17,7 +17,7 @@
   // classification or chat while looking fine.
   const EXPORTS = {
     WasmModel, WasmReranker, WasmClassifier, WasmChat, WasmSearch, WasmIndexBuilder,
-    WasmTranscriber, decode_audio_file,
+    WasmTranscriber, WasmSpeaker, decode_audio_file,
   };
 
   window.__run = async () => {
@@ -45,8 +45,34 @@
 
     model.free();
 
+    // The tiny random Kokoro from kjarni-models' testdata, against the audio
+    // Kokoro's PyTorch code makes with it: the decoder's convolutions run on
+    // the browser build's own matrix kernel, which native tests never reach.
+    const tiny = async (name) => {
+      const res = await fetch(`/kokoro/${name}`);
+      if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
+      return res;
+    };
+    const speaker = WasmSpeaker.load(
+      await (await tiny("config.json")).text(),
+      new Uint8Array(await (await tiny("model.safetensors")).arrayBuffer()),
+      new Uint8Array(await (await tiny("voices.safetensors")).arrayBuffer()),
+    );
+    const expected = await (await tiny("expected.json")).json();
+    // voices.safetensors holds tiny_a; tiny_b is a .pt file only native code reads.
+    const voices = speaker.voices();
+    const kokoro = expected.cases.filter((c) => voices.includes(c.voice)).map((c) => {
+      const audio = speaker.speak_phonemes(c.phonemes, c.voice, c.speed, c.seed);
+      const peak = c.audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      let off = audio.length === c.audio.length ? 0 : Infinity;
+      for (let i = 0; i < audio.length && off !== Infinity; i++) off = Math.max(off, Math.abs(audio[i] - c.audio[i]));
+      return { phonemes: c.phonemes, off, peak };
+    });
+    speaker.free();
+
     return {
       missing,
+      kokoro,
       dim,
       related: cosine(vec(0), vec(1)),
       unrelated: cosine(vec(0), vec(2)),
