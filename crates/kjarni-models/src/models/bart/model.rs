@@ -63,6 +63,33 @@ impl BartModel {
 impl EncoderDecoderModelFactory for BartModel {
     type Config = BartConfig;
 
+    /// A Marian saved by a current transformers has no position tables, which
+    /// it computes; build them as it does.
+    fn complete_weights(weights: ModelWeights) -> Result<ModelWeights> {
+        let config = BartConfig::from_json(weights.config_json())?;
+        if !config.is_marian() {
+            return Ok(weights);
+        }
+        let (positions, dim) = (config.max_position_embeddings, config.d_model);
+        let missing: Vec<_> = ["encoder", "decoder"]
+            .into_iter()
+            .map(|part| format!("model.{part}.embed_positions.weight"))
+            .filter(|name| !weights.contains(name))
+            .collect();
+        if missing.is_empty() {
+            return Ok(weights);
+        }
+        anyhow::ensure!(dim % 2 == 0, "Marian's d_model is {dim}, which is odd");
+        log::info!("computing Marian's position tables, which the checkpoint lacks");
+        let table = BartConfig::marian_positions(positions, dim);
+        weights.with_tensors(
+            missing
+                .into_iter()
+                .map(|name| (name, vec![positions, dim], table.clone()))
+                .collect(),
+        )
+    }
+
     fn load_config(weights: &ModelWeights) -> Result<Arc<Self::Config>> {
         let mut config = BartConfig::from_json(weights.config_json())?;
         if config.shared_embedding_key.is_none() {

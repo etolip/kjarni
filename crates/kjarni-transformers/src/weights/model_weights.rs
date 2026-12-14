@@ -369,6 +369,30 @@ impl ModelWeights {
         Ok(config.to_string())
     }
 
+    /// These weights with `tensors` (name, shape, f32 values) added, for ones
+    /// a checkpoint leaves out and the model computes, such as Marian's
+    /// sinusoidal position tables. A tensor the checkpoint already has is
+    /// kept. Needs the only handle to the weights, as it is right after
+    /// loading.
+    pub fn with_tensors(self, tensors: Vec<(String, Vec<usize>, Vec<f32>)>) -> Result<Self> {
+        let inner = Arc::try_unwrap(self.inner)
+            .map_err(|_| anyhow!("weights are shared; add tensors before using them"))?;
+        let loader = Box::new(super::overlay_loader::OverlayLoader::new(
+            inner.loader,
+            tensors,
+        )?);
+        Ok(Self {
+            inner: Arc::new(ModelWeightsInner {
+                loader,
+                config_json: inner.config_json,
+                is_gguf: inner.is_gguf,
+                shared: Default::default(),
+                conversions: Default::default(),
+                open: inner.open,
+            }),
+        })
+    }
+
     /// Returns a reference to the underlying loader.
     pub fn loader(&self) -> &(dyn WeightLoader + Send + Sync) {
         &*self.inner.loader

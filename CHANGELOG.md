@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Marian saved by a current transformers loads.** transformers computes
+  Marian's sinusoidal position tables and no longer saves them, so a Marian
+  fine-tuned or converted today failed with `tensor
+  'model.encoder.embed_positions.weight' not found`. When a checkpoint has
+  no tables Kjarni now builds them as transformers does (sin in the first
+  half of each row, cos in the second); the Helsinki-NLP models, which have
+  them, are unchanged. The tiny Marian test model is now saved the way
+  transformers saves it, with real sinusoids (its generator had been
+  randomizing them). Fixes #339.
+- **Beam search stops when transformers does.** With `early_stopping` off,
+  the check that the running beams cannot beat the finished ones used a
+  length one too short, so a search could stop a step early and return a
+  shorter, lower-scoring hypothesis than transformers. Found by the tiny
+  Marian model once its tables were real.
+
 - **Kokoro decodes about three times faster in the browser.** The decoder's
   convolutions now use Kjarni's own SIMD128 matrix kernel in the wasm build,
   as the other browser models do; the general-purpose one they used ran at

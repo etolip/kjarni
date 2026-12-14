@@ -26,6 +26,12 @@ pub trait EncoderDecoderModelFactory: Sized {
 
     fn load_config(weights: &ModelWeights) -> Result<Arc<Self::Config>>;
 
+    /// The weights with what the checkpoint leaves out and the model computes
+    /// added, right after loading. By default, as loaded.
+    fn complete_weights(weights: ModelWeights) -> Result<ModelWeights> {
+        Ok(weights)
+    }
+
     /// Read tokenizer-specific metadata that is not represented by a fast tokenizer.
     fn configure_tokenizer(&mut self, _dir: &std::path::Path) -> Result<()> {
         Ok(())
@@ -92,7 +98,7 @@ impl Seq2SeqLoader {
         load_config: Option<ModelLoadConfig>,
         generation_config: HFGenerationConfig,
     ) -> Result<M> {
-        let weights: ModelWeights = ModelWeights::new(model_path)?;
+        let weights: ModelWeights = M::complete_weights(ModelWeights::new(model_path)?)?;
         let load_config: ModelLoadConfig = load_config.unwrap_or_default();
 
         // Config & Tokenizer

@@ -337,9 +337,11 @@ async fn beam_step<B: EncoderDecoderGenerationBackend>(
         .map(|b| b.score)
         .unwrap_or(f32::NEG_INFINITY);
 
+    // transformers checks whether the running beams can still beat the
+    // finished ones after this step's token is added, so with its length.
     if ctx
         .finished
-        .is_done(ctx.early_stopping, best_unfinished_score, current_len)
+        .is_done(ctx.early_stopping, best_unfinished_score, current_len + 1)
     {
         return Ok(true);
     }

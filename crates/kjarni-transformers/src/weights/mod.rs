@@ -13,6 +13,7 @@ mod gguf_loader;
 #[cfg(not(target_arch = "wasm32"))]
 mod mmap_cache;
 mod model_weights;
+mod overlay_loader;
 #[cfg(not(target_arch = "wasm32"))]
 mod pytorch_loader;
 mod safetensors_loader;

@@ -107,6 +107,27 @@ impl BartConfig {
     pub fn is_marian(&self) -> bool {
         self.model_type == "marian"
     }
+    /// Marian's sinusoidal position table, `[positions, dim]`, as
+    /// transformers computes it (`MarianSinusoidalPositionalEmbedding`): sin
+    /// of `pos / 10000^(2 (j / 2) / dim)` in the first half of each row, cos
+    /// in the second, not interleaved. Current transformers no longer saves
+    /// it, so a Marian saved today has none.
+    pub fn marian_positions(positions: usize, dim: usize) -> Vec<f32> {
+        let half = dim / 2;
+        let mut table = vec![0.0f32; positions * dim];
+        for pos in 0..positions {
+            for j in 0..half {
+                // Columns 2j and 2j + 1 of transformers' angle table share
+                // one exponent, so sin and cos of one angle fill column j of
+                // each half.
+                let angle = pos as f64 / 10000f64.powf((2 * j) as f64 / dim as f64);
+                table[pos * dim + j] = angle.sin() as f32;
+                table[pos * dim + half + j] = angle.cos() as f32;
+            }
+        }
+        table
+    }
+
     pub fn get_forced_eos_token_id(&self) -> Option<u32> {
         self.forced_eos_token_id
     }
@@ -305,6 +326,44 @@ mod tests {
         let config = BartConfig::from_json(&json).unwrap();
         assert_eq!(config.extra_pos_embeddings, 0);
         assert_eq!(config.metadata().extra_pos_embeddings, 0);
+    }
+
+    /// Values read from `MarianMTModel(...).model.encoder.embed_positions.weight`
+    /// in transformers 4.57, a 128 x 64 table, at columns 0, 1, 31, 32, 33, 63.
+    #[test]
+    fn marian_positions_match_transformers() {
+        let table = BartConfig::marian_positions(128, 64);
+        let at = |pos: usize| [0, 1, 31, 32, 33, 63].map(|j| table[pos * 64 + j]);
+        let expected: [(usize, [f32; 6]); 5] = [
+            (0, [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]),
+            (
+                1,
+                [0.841471, 0.6815614, 0.0001334, 0.5403023, 0.731761, 1.0],
+            ),
+            (
+                5,
+                [
+                    -0.9589243, -0.5711272, 0.0006668, 0.2836622, -0.8208616, 0.9999998,
+                ],
+            ),
+            (
+                100,
+                [
+                    -0.5063657, -0.397511, 0.0133348, 0.8623189, 0.9175974, 0.9999111,
+                ],
+            ),
+            (
+                127,
+                [
+                    0.9726301, 0.8353587, 0.0169349, 0.2323591, 0.5497053, 0.9998566,
+                ],
+            ),
+        ];
+        for (pos, values) in expected {
+            for (got, want) in at(pos).iter().zip(values) {
+                assert!((got - want).abs() < 2e-6, "position {pos}: {got} vs {want}");
+            }
+        }
     }
 
     #[test]

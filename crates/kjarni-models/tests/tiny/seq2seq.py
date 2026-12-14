@@ -22,7 +22,6 @@ import os
 import random
 
 import torch
-from safetensors.torch import load_file, save_file
 from tokenizers import Tokenizer, models, pre_tokenizers, processors
 from transformers import (BartConfig, BartForConditionalGeneration, MarianConfig,
                           MarianMTModel, T5Config, T5ForConditionalGeneration)
@@ -58,6 +57,8 @@ def randomize(model, std=0.2):
                 p.uniform_(0.5, 1.5) if name.endswith("weight") else p.normal_(0.0, 0.1)
             elif "final_logits_bias" in name:
                 continue
+            elif "embed_positions" in name and isinstance(model, MarianMTModel):
+                continue  # sinusoidal: computed, not learned
             else:
                 p.normal_(0.0, std)
         if hasattr(model, "final_logits_bias"):
@@ -126,15 +127,6 @@ def expected(model, tok, start):
 def save(folder, model, tok, start):
     os.makedirs(folder, exist_ok=True)
     model.save_pretrained(folder, safe_serialization=True)
-    if isinstance(model, MarianMTModel):
-        # transformers leaves Marian's sinusoidal position tables out of what it
-        # saves; the Helsinki-NLP checkpoints Kjarni ships include them.
-        path = os.path.join(folder, "model.safetensors")
-        tensors = load_file(path)
-        for part in ("encoder", "decoder"):
-            key = f"model.{part}.embed_positions.weight"
-            tensors[key] = model.state_dict()[key].contiguous()
-        save_file(tensors, path, metadata={"format": "pt"})
     tok.save(os.path.join(folder, "tokenizer.json"))
     with open(os.path.join(folder, "expected.json"), "w") as f:
         json.dump(expected(model, tok, start), f)
