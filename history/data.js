@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797275691729,
+  "lastUpdate": 1797277111078,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9864,6 +9864,54 @@ window.BENCHMARK_DATA = {
             "value": 38.7,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.987"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3527c17e47ac5a5cf909206913043b5767cb3708",
+          "message": "Marian: compute position tables a checkpoint leaves out; beam search early-stop length (#457)",
+          "timestamp": "2026-12-14T18:55:24Z",
+          "tree_id": "ac832103a4c7ff3b5a25a4f3395c4e4ac209a4f3",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/3527c17e47ac5a5cf909206913043b5767cb3708"
+        },
+        "date": 1797277110215,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 443.03,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.002"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.99,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 953.85,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.994"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 51.93,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.054"
           }
         ]
       }
