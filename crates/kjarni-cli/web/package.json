@@ -10,12 +10,12 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "dompurify": "3.5.0",
-    "marked": "18.3.0"
+    "dompurify": "3.5.1",
+    "marked": "18.4.1"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "7.3.2",
-    "svelte": "5.59.2",
-    "vite": "8.4.0"
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "svelte": "5.60.2",
+    "vite": "8.4.2"
   }
 }
