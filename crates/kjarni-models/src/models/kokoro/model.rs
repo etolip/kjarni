@@ -447,6 +447,24 @@ impl KokoroModel {
         style: ArrayView1<f32>,
         noise: Noise,
     ) -> Result<Vec<f32>> {
+        let (asr, noise) = self.decode_inputs(prosody, style, noise)?;
+        let p = &*self.inner;
+        Ok(p.decoder.forward(
+            asr.view(),
+            &prosody.f0,
+            &prosody.energy,
+            style.slice(s![..p.config.style_dim]),
+            noise.view(),
+        ))
+    }
+
+    /// The decoder's input aligned to frames, and its noise.
+    fn decode_inputs(
+        &self,
+        prosody: &Prosody,
+        style: ArrayView1<f32>,
+        noise: Noise,
+    ) -> Result<(Array2<f32>, Array2<f32>)> {
         let p = &*self.inner;
         self.check_style(style)?;
         let frames: usize = prosody.durations.iter().sum();
@@ -475,13 +493,40 @@ impl KokoroModel {
             }
         };
         let asr = align(prosody.text.view(), &prosody.durations);
-        Ok(p.decoder.forward(
+        Ok((asr, noise))
+    }
+
+    /// [`Self::decode`] on the GPU, with a decoder from
+    /// [`Self::gpu_decoder`].
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    pub async fn decode_gpu(
+        &self,
+        gpu: &super::gpu::GpuDecoder,
+        prosody: &Prosody,
+        style: ArrayView1<'_, f32>,
+        noise: Noise,
+    ) -> Result<Vec<f32>> {
+        let (asr, noise) = self.decode_inputs(prosody, style, noise)?;
+        let p = &*self.inner;
+        gpu.forward(
+            &p.decoder,
             asr.view(),
             &prosody.f0,
             &prosody.energy,
             style.slice(s![..p.config.style_dim]),
             noise.view(),
-        ))
+        )
+        .await
+    }
+
+    /// The decoder's weights on the GPU of `context`, for
+    /// [`Self::decode_gpu`].
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    pub fn gpu_decoder(
+        &self,
+        context: &std::sync::Arc<kjarni_transformers::WgpuContext>,
+    ) -> Result<super::gpu::GpuDecoder> {
+        super::gpu::GpuDecoder::new(context, &self.inner.decoder)
     }
 
     /// The noise [`Noise::Given`] must be for `durations`: samples and

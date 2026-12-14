@@ -35,6 +35,9 @@ pub struct GpuTensorPool {
     current_frame_ids: HashSet<u64>,
     /// F32 buffers by element count.
     buffer_pool: HashMap<usize, Vec<Pooled>>,
+    /// Buffers released in the middle of a frame, destroyed when it ends:
+    /// commands not yet submitted may still use them.
+    retired: Vec<Arc<wgpu::Buffer>>,
     #[cfg(debug_assertions)]
     stats: AllocationStats,
 }
@@ -55,6 +58,7 @@ impl GpuTensorPool {
             context,
             current_frame_ids: HashSet::new(),
             buffer_pool: HashMap::new(),
+            retired: Vec::new(),
             #[cfg(debug_assertions)]
             stats: AllocationStats::default(),
         }
@@ -163,13 +167,20 @@ impl GpuTensorPool {
     /// card is full and the driver starts paging, at which point decode runs several
     /// times slower. A frame that repeats the previous frame's shapes reuses all of
     /// its buffers, so steady-state decode allocates only what changed size.
+    ///
+    /// A released buffer nothing else holds is destroyed, not just dropped. In
+    /// the browser, dropping a wgpu buffer leaves its memory to the JavaScript
+    /// garbage collector, which runs too late for a model whose shapes change
+    /// every call: Kokoro allocates about 1 GB of temporaries per decode, and a
+    /// few edits in a row ran WebGPU out of memory. Call this after submitting
+    /// the frame's commands; work already submitted still completes.
     pub fn next_frame(&mut self) {
-        let used = &self.current_frame_ids;
-        for buffers in self.buffer_pool.values_mut() {
-            buffers.retain(|p| used.contains(&p.id));
+        self.release_unused();
+        for buffer in self.retired.drain(..) {
+            if Arc::strong_count(&buffer) == 1 {
+                buffer.destroy();
+            }
         }
-        self.buffer_pool.retain(|_, buffers| !buffers.is_empty());
-        self.current_frame_ids.clear();
 
         #[cfg(debug_assertions)]
         {
@@ -186,6 +197,24 @@ impl GpuTensorPool {
             }
             self.stats = AllocationStats::default();
         }
+    }
+
+    /// Takes the buffers this frame has not used out of the pool, keeping the
+    /// ones nothing else holds in `retired` until the frame ends.
+    fn release_unused(&mut self) {
+        let used = &self.current_frame_ids;
+        let retired = &mut self.retired;
+        for buffers in self.buffer_pool.values_mut() {
+            buffers.retain(|p| {
+                let keep = used.contains(&p.id);
+                if !keep && Arc::strong_count(&p.buffer) == 1 {
+                    retired.push(p.buffer.clone());
+                }
+                keep
+            });
+        }
+        self.buffer_pool.retain(|_, buffers| !buffers.is_empty());
+        self.current_frame_ids.clear();
     }
 }
 
@@ -213,7 +242,7 @@ impl GpuTensorPool {
     /// Reuse inside one command encoder is safe: the commands that used a buffer
     /// earlier are already recorded, and wgpu orders the passes that touch it.
     pub fn release_since(&mut self, checkpoint: &PoolCheckpoint, live: &[&GpuTensor]) {
-        self.next_frame();
+        self.release_unused();
         self.current_frame_ids.extend(checkpoint.0.iter().copied());
         for t in live {
             self.current_frame_ids.insert(t.buffer_id());
@@ -333,6 +362,58 @@ mod tests {
                 "a buffer in use was handed out"
             );
         }
+        Ok(())
+    }
+
+    /// A frame that does not use a buffer releases it, and destroys it when
+    /// nothing else holds it. A tensor the caller kept from an earlier frame
+    /// holds its buffer, so it must still read back.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn a_released_buffer_someone_holds_is_not_destroyed() -> anyhow::Result<()> {
+        let context = WgpuContext::new().await?;
+        let mut pool = GpuTensorPool::new(context.clone());
+
+        let kept = pool.get(vec![4, 4]);
+        let values: Vec<f32> = (0..16).map(|i| i as f32 * 0.5).collect();
+        context
+            .queue
+            .write_buffer(kept.buffer(), 0, bytemuck::cast_slice(&values));
+        let _dropped = pool.get(vec![2, 2]).buffer_id();
+        pool.next_frame();
+        // Neither buffer is used in this frame, so both leave the pool; only
+        // the one nobody holds is destroyed.
+        pool.next_frame();
+        assert_eq!(pooled(&pool), 0, "unused buffers stayed in the pool");
+
+        let back: Vec<f32> = bytemuck::cast_slice(&kept.read_raw_data().await?).to_vec();
+        assert_eq!(back, values);
+        Ok(())
+    }
+
+    /// A scratch buffer released in the middle of a frame may be used by
+    /// commands recorded but not yet submitted, so it lives until the frame
+    /// ends: destroying it earlier makes the submit fail.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn a_buffer_released_mid_frame_survives_until_the_submit() -> anyhow::Result<()> {
+        let context = WgpuContext::new().await?;
+        let mut pool = GpuTensorPool::new(context.clone());
+        let mut encoder = context.device.create_command_encoder(&Default::default());
+
+        let input = pool.get(vec![4]);
+        let checkpoint = pool.checkpoint();
+        let scratch = pool.get(vec![4]);
+        encoder.copy_buffer_to_buffer(input.buffer(), 0, scratch.buffer(), 0, 16);
+        drop(scratch);
+        pool.release_since(&checkpoint, &[]);
+        // Unused since the last release, so it leaves the pool here.
+        pool.release_since(&checkpoint, &[]);
+
+        context.queue.submit(Some(encoder.finish()));
+        pool.next_frame();
+        let _ = context.device.poll(wgpu::PollType::wait_indefinitely());
+        assert_eq!(input.read_raw_data().await?.len(), 16);
         Ok(())
     }
 }

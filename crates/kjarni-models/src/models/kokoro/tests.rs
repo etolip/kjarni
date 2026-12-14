@@ -98,3 +98,61 @@ fn tiny_kokoro_takes_noise_as_given() {
     let wrong = ndarray::Array2::zeros((shape.0 - 1, shape.1));
     assert!(model.decode(&prosody, style, Noise::Given(wrong)).is_err());
 }
+
+/// The GPU decoder from PyTorch's prosody: the same audio as PyTorch's and
+/// the CPU decoder's, to float rounding.
+#[tokio::test]
+#[ignore = "GPU required"]
+async fn tiny_kokoro_gpu_decoder_matches_pytorch() {
+    let context = kjarni_transformers::WgpuContext::new().await.unwrap();
+    let model = KokoroModel::from_folder(&dir()).unwrap();
+    let gpu = model.gpu_decoder(&context).unwrap();
+    // Patches a few rows at a time, as long speech takes them.
+    let mut split = model.gpu_decoder(&context).unwrap();
+    split.set_patch_floats(1000);
+    let expected: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir().join("expected.json")).unwrap())
+            .unwrap();
+    for case in expected["cases"].as_array().unwrap() {
+        let phonemes = case["phonemes"].as_str().unwrap();
+        let voice = model.voice(case["voice"].as_str().unwrap()).unwrap();
+        let speed = case["speed"].as_f64().unwrap() as f32;
+        let seed = case["seed"].as_u64().unwrap();
+        let ids: Vec<u32> = serde_json::from_value(case["ids"].clone()).unwrap();
+        let durations: Vec<usize> = serde_json::from_value(case["durations"].clone()).unwrap();
+        let style = voice.style(phonemes.chars().count());
+        let prosody = Prosody {
+            durations,
+            f0: floats(&case["f0"]),
+            energy: floats(&case["energy"]),
+            ..model.predict(&ids, style, speed).unwrap()
+        };
+        let audio = floats(&case["audio"]);
+        let peak = audio.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let on_gpu = model
+            .decode_gpu(&gpu, &prosody, style, Noise::Seed(seed))
+            .await
+            .unwrap();
+        let on_cpu = model.decode(&prosody, style, Noise::Seed(seed)).unwrap();
+        let in_parts = model
+            .decode_gpu(&split, &prosody, style, Noise::Seed(seed))
+            .await
+            .unwrap();
+        let off = worst(&on_gpu, &audio);
+        let off_cpu = worst(&on_gpu, &on_cpu);
+        let off_parts = worst(&in_parts, &audio);
+        println!(
+            "{phonemes}: GPU off PyTorch by {off:.2e}, off CPU by {off_cpu:.2e}, \
+             in parts {off_parts:.2e}, peak {peak:.3}"
+        );
+        assert!(off < 1e-5, "{phonemes}: GPU audio off by {off}");
+        assert!(
+            off_cpu < 1e-5,
+            "{phonemes}: GPU and CPU audio differ by {off_cpu}"
+        );
+        assert!(
+            off_parts < 1e-5,
+            "{phonemes}: GPU audio in parts off by {off_parts}"
+        );
+    }
+}

@@ -849,6 +849,12 @@ impl WasmTranscriber {
 pub struct WasmSpeaker {
     model: kjarni_models::models::kokoro::KokoroModel,
     g2p: Option<kjarni_models::tts::g2p::EnglishG2p>,
+    /// The decoder on WebGPU, once [`WasmSpeaker::use_gpu`] has found an
+    /// adapter.
+    #[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+    gpu: std::rc::Rc<
+        std::cell::RefCell<Option<std::rc::Rc<kjarni_models::models::kokoro::gpu::GpuDecoder>>>,
+    >,
 }
 
 /// What Kokoro predicts for a phoneme string, open to edit: how many frames
@@ -1030,6 +1036,56 @@ impl WasmSpeaker {
     }
 }
 
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+impl WasmSpeaker {
+    /// Puts the decoder on WebGPU, for [`Self::decode_async`]. Resolves to
+    /// `false` when the browser has no adapter, and decoding stays on the
+    /// CPU.
+    #[wasm_bindgen(js_name = useGpu)]
+    pub fn use_gpu(&self) -> js_sys::Promise {
+        let model = self.model.clone();
+        let slot = self.gpu.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let Ok(context) = kjarni_transformers::WgpuContext::new().await else {
+                return Ok(JsValue::FALSE);
+            };
+            let t0 = now_ms();
+            let decoder = model
+                .gpu_decoder(&context)
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            klog!("WasmSpeaker::use_gpu: {:.1}ms", now_ms() - t0);
+            *slot.borrow_mut() = Some(std::rc::Rc::new(decoder));
+            Ok(JsValue::TRUE)
+        })
+    }
+
+    /// [`Self::decode`], on the GPU once [`Self::use_gpu`] has resolved to
+    /// `true`. Resolves to the samples.
+    #[wasm_bindgen(js_name = decodeAsync)]
+    pub fn decode_async(&self, prosody: &WasmProsody, seed: u32) -> js_sys::Promise {
+        let model = self.model.clone();
+        let gpu = self.gpu.borrow().clone();
+        let p = prosody.prosody.clone();
+        let style = ndarray::Array1::from(prosody.style.clone());
+        wasm_bindgen_futures::future_to_promise(async move {
+            let t0 = now_ms();
+            let noise = kjarni_models::models::kokoro::Noise::Seed(seed as u64);
+            let audio = match &gpu {
+                Some(gpu) => model.decode_gpu(gpu, &p, style.view(), noise).await,
+                None => model.decode(&p, style.view(), noise),
+            }
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            klog!(
+                "WasmSpeaker::decode_async ({}): {:.1}ms",
+                if gpu.is_some() { "GPU" } else { "CPU" },
+                now_ms() - t0
+            );
+            Ok(js_sys::Float32Array::from(audio.as_slice()).into())
+        })
+    }
+}
+
 /// Kokoro's logic, in plain Rust: see [`WasmClassifier`]'s note on why.
 impl WasmSpeaker {
     pub fn load_core(config_json: &str, weights: &[u8], voices: &[u8]) -> anyhow::Result<Self> {
@@ -1037,7 +1093,12 @@ impl WasmSpeaker {
         let model =
             kjarni_models::models::kokoro::KokoroModel::from_bytes(config_json, weights, voices)?;
         klog!("WasmSpeaker::load: {:.1}ms", now_ms() - t0);
-        Ok(WasmSpeaker { model, g2p: None })
+        Ok(WasmSpeaker {
+            model,
+            g2p: None,
+            #[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+            gpu: Default::default(),
+        })
     }
 
     pub fn load_lexicon_core(&mut self, lexicon_json: &str, british: bool) -> anyhow::Result<()> {

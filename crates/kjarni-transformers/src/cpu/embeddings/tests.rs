@@ -140,6 +140,8 @@ mod embeddings_tests {
         match (a, b) {
             (EmbeddingData::F32(a), EmbeddingData::F32(b)) => Arc::ptr_eq(a, b),
             (EmbeddingData::BF16(a), EmbeddingData::BF16(b)) => Arc::ptr_eq(a, b),
+            #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+            (EmbeddingData::MappedF32(a), EmbeddingData::MappedF32(b)) => Arc::ptr_eq(a, b),
             (EmbeddingData::Q8_0(a), EmbeddingData::Q8_0(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }

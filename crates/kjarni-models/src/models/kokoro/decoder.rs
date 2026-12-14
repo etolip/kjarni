@@ -24,12 +24,12 @@ const VOICED_THRESHOLD: f32 = 10.0;
 
 /// StyleTTS 2's `AdainResBlk1d`, which can double the frame rate.
 pub struct AdainResBlk1d {
-    norm1: AdaIn1d,
-    norm2: AdaIn1d,
-    pool: Option<DepthwiseConvTranspose1d>,
-    conv1: Conv1d,
-    conv2: Conv1d,
-    shortcut: Option<Conv1d>,
+    pub(super) norm1: AdaIn1d,
+    pub(super) norm2: AdaIn1d,
+    pub(super) pool: Option<DepthwiseConvTranspose1d>,
+    pub(super) conv1: Conv1d,
+    pub(super) conv2: Conv1d,
+    pub(super) shortcut: Option<Conv1d>,
 }
 
 impl AdainResBlk1d {
@@ -86,17 +86,17 @@ impl AdainResBlk1d {
 }
 
 /// HiFi-GAN's resblock with AdaIN and Snake, `AdaINResBlock1`.
-struct AdaInResBlock1 {
-    layers: Vec<ResLayer>,
+pub(super) struct AdaInResBlock1 {
+    pub(super) layers: Vec<ResLayer>,
 }
 
-struct ResLayer {
-    adain1: AdaIn1d,
-    alpha1: Array1<f32>,
-    conv1: Conv1d,
-    adain2: AdaIn1d,
-    alpha2: Array1<f32>,
-    conv2: Conv1d,
+pub(super) struct ResLayer {
+    pub(super) adain1: AdaIn1d,
+    pub(super) alpha1: Array1<f32>,
+    pub(super) conv1: Conv1d,
+    pub(super) adain2: AdaIn1d,
+    pub(super) alpha2: Array1<f32>,
+    pub(super) conv2: Conv1d,
 }
 
 impl AdaInResBlock1 {
@@ -157,21 +157,21 @@ impl AdaInResBlock1 {
 /// The iSTFTNet generator: upsampling stages, each adding a convolution of
 /// the harmonic source's spectrum, then a spectrum and phase for an inverse
 /// STFT.
-struct Generator {
-    ups: Vec<ConvTranspose1d>,
-    noise_convs: Vec<Conv1d>,
-    noise_res: Vec<AdaInResBlock1>,
+pub(super) struct Generator {
+    pub(super) ups: Vec<ConvTranspose1d>,
+    pub(super) noise_convs: Vec<Conv1d>,
+    pub(super) noise_res: Vec<AdaInResBlock1>,
     /// `kernels` per stage.
-    resblocks: Vec<AdaInResBlock1>,
-    kernels: usize,
-    conv_post: Conv1d,
+    pub(super) resblocks: Vec<AdaInResBlock1>,
+    pub(super) kernels: usize,
+    pub(super) conv_post: Conv1d,
     /// The linear layer that merges the harmonics into one source signal.
-    merge: Array1<f32>,
-    merge_bias: f32,
+    pub(super) merge: Array1<f32>,
+    pub(super) merge_bias: f32,
     /// Samples per decoder frame.
-    upsample_scale: usize,
-    n_fft: usize,
-    hop: usize,
+    pub(super) upsample_scale: usize,
+    pub(super) n_fft: usize,
+    pub(super) hop: usize,
 }
 
 impl Generator {
@@ -251,7 +251,7 @@ impl Generator {
     }
 
     /// Harmonics a sample needs noise for.
-    fn harmonics(&self) -> usize {
+    pub(super) fn harmonics(&self) -> usize {
         self.merge.len()
     }
 
@@ -262,7 +262,7 @@ impl Generator {
     /// Kokoro's reference adds a random initial phase to each harmonic but
     /// the fundamental at the first sample, which the downsampling below
     /// never reads, so it is left out.
-    fn source(&self, f0: &[f32], noise: ArrayView2<f32>) -> Vec<f32> {
+    pub(super) fn source(&self, f0: &[f32], noise: ArrayView2<f32>) -> Vec<f32> {
         let scale = self.upsample_scale;
         let samples = f0.len() * scale;
         let harmonics = self.harmonics();
@@ -368,12 +368,12 @@ fn interpolation(ratio: f32, index: usize, len: usize) -> (usize, usize, f32, f3
 }
 
 pub struct Decoder {
-    encode: AdainResBlk1d,
-    decode: Vec<AdainResBlk1d>,
-    f0_conv: Conv1d,
-    n_conv: Conv1d,
-    asr_res: Conv1d,
-    generator: Generator,
+    pub(super) encode: AdainResBlk1d,
+    pub(super) decode: Vec<AdainResBlk1d>,
+    pub(super) f0_conv: Conv1d,
+    pub(super) n_conv: Conv1d,
+    pub(super) asr_res: Conv1d,
+    pub(super) generator: Generator,
 }
 
 impl Decoder {

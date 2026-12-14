@@ -8,6 +8,7 @@
 // the CPU.
 //
 //   KJARNI_KJQ_DIR=/tmp/kjq KJARNI_PKG_DIR=../../pkg-gpu node run-gpu.mjs
+//   KJARNI_WEBGPU=native KJARNI_KJQ_DIR=/tmp/kjq node run-gpu.mjs   # on the GPU
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -18,6 +19,7 @@ import { chromium } from "playwright";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
 const modelDir = process.env.KJARNI_KJQ_DIR;
+const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
 
 if (!modelDir) {
   console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
@@ -29,6 +31,7 @@ const MIME = {
   ".js": "text/javascript; charset=utf-8",
   ".wasm": "application/wasm",
   ".kjq": "application/octet-stream",
+  ".json": "application/json",
 };
 
 const server = createServer(async (req, res) => {
@@ -36,6 +39,7 @@ const server = createServer(async (req, res) => {
   let file;
   if (url.pathname.startsWith("/pkg/")) file = join(pkgDir, basename(url.pathname));
   else if (url.pathname.startsWith("/models/")) file = join(modelDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
   else file = join(here, "harness-gpu.html");
 
   try {
@@ -59,16 +63,17 @@ const check = (ok, what, detail = "") => {
   }
 };
 
-// Headless Chromium keeps WebGPU behind flags, and on a machine with no GPU it
-// falls back to SwiftShader, which is slow but answers the correctness question
-// just as well.
+// Headless Chromium keeps WebGPU behind flags, and by default runs it on
+// SwiftShader, Vulkan on the CPU, which refuses Kjarni's shaders for their
+// workgroup size. KJARNI_WEBGPU=native uses the machine's own GPU instead.
+const native = process.env.KJARNI_WEBGPU === "native";
 const browser = await chromium.launch({
   args: [
     "--enable-unsafe-webgpu",
-    "--enable-features=Vulkan,UseSkiaRenderer",
+    "--enable-features=Vulkan",
     "--use-angle=vulkan",
-    "--use-vulkan=swiftshader",
-    "--enable-features=WebGPUService",
+    native ? "--use-vulkan=native" : "--use-vulkan=swiftshader",
+    ...(native ? ["--ignore-gpu-blocklist"] : []),
   ],
 });
 const page = await browser.newPage();
@@ -84,6 +89,19 @@ try {
 
   check(pageErrors.length === 0, "page loads without errors", pageErrors.join("; "));
   check(r.missing.length === 0, "every GPU class is exported", `missing: ${r.missing}`);
+
+  if (r.kokoro?.onGpu) {
+    check(r.kokoro.cases.length > 0, "the tiny Kokoro has a case to decode");
+    for (const k of r.kokoro.cases) {
+      // The bounds the native GPU test uses.
+      check(k.offCpu < 1e-5, `tiny Kokoro decodes "${k.phonemes}" on WebGPU as on the CPU`,
+        `off by ${k.offCpu}`);
+      check(k.off < 1e-4 * k.peak, `tiny Kokoro decodes "${k.phonemes}" on WebGPU as PyTorch does`,
+        `off by ${k.off}, peak ${k.peak}`);
+    }
+  } else if (r.kokoro) {
+    console.log("  skip  Kokoro: useGpu found no adapter it can run on");
+  }
 
   if (r.skipped) {
     skipped = r.skipped;

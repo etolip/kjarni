@@ -16,7 +16,24 @@
   length one too short, so a search could stop a step early and return a
   shorter, lower-scoring hypothesis than transformers. Found by the tiny
   Marian model once its tables were real.
-
+- **Kokoro's decoder runs on the GPU, in the browser too.**
+  `KokoroModel::gpu_decoder` puts the decoder's weights on a GPU and
+  `decode_gpu` decodes there, everything from the first residual block to
+  the vocoder's last convolution in one submission; the harmonic source and
+  the STFTs stay on the CPU. In the wasm-gpu build `WasmSpeaker` has
+  `useGpu()` and `decodeAsync()`, which falls back to the CPU when the
+  browser has no WebGPU adapter. On an RTX A2000, 2.4 s of speech decodes in
+  0.26 s in Chromium against 4.1 s on the CPU in wasm, and natively in 0.23 s
+  against 1.4 s. The audio is the CPU decoder's to 1e-5. The tiny Kokoro
+  checks it against PyTorch natively (on lavapipe in CI) and in the browser,
+  and `run-gpu.mjs` takes `KJARNI_WEBGPU=native` to use the machine's GPU
+  rather than SwiftShader.
+- **GPU memory is freed straight away in the browser.** The GPU tensor pool
+  destroys the buffers it lets go of, once the frame that used them has been
+  submitted, rather than dropping them. In the browser a dropped wgpu buffer
+  waits for JavaScript's garbage collector, so a model whose shapes change
+  from call to call, as Kokoro's do with every edit, ran WebGPU out of memory
+  after a few calls.
 - **Kokoro decodes about three times faster in the browser.** The decoder's
   convolutions now use Kjarni's own SIMD128 matrix kernel in the wasm build,
   as the other browser models do; the general-purpose one they used ran at

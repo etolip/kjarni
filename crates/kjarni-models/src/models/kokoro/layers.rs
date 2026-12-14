@@ -111,17 +111,17 @@ fn add_bias(out: &mut Array2<f32>, bias: &Array1<f32>) {
 /// one product over patches. With a larger stride it is that one product.
 pub struct Conv1d {
     /// `[kernel, out, in]`.
-    taps: Array3<f32>,
+    pub(super) taps: Array3<f32>,
     /// `[out, kernel * in]`, a patch being `kernel` input rows side by side,
     /// for a stride above one.
-    patches: Option<Array2<f32>>,
-    bias: Option<Array1<f32>>,
-    in_channels: usize,
-    out_channels: usize,
-    kernel: usize,
-    stride: usize,
-    padding: usize,
-    dilation: usize,
+    pub(super) patches: Option<Array2<f32>>,
+    pub(super) bias: Option<Array1<f32>>,
+    pub(super) in_channels: usize,
+    pub(super) out_channels: usize,
+    pub(super) kernel: usize,
+    pub(super) stride: usize,
+    pub(super) padding: usize,
+    pub(super) dilation: usize,
 }
 
 impl Conv1d {
@@ -256,12 +256,12 @@ impl Conv1d {
 /// `nn.ConvTranspose1d` with `groups=1`.
 pub struct ConvTranspose1d {
     /// `[kernel * out, in]`: row `j * out + o` is tap `j` of output `o`.
-    matrix: Array2<f32>,
-    bias: Option<Array1<f32>>,
-    out_channels: usize,
-    kernel: usize,
-    stride: usize,
-    padding: usize,
+    pub(super) matrix: Array2<f32>,
+    pub(super) bias: Option<Array1<f32>>,
+    pub(super) out_channels: usize,
+    pub(super) kernel: usize,
+    pub(super) stride: usize,
+    pub(super) padding: usize,
 }
 
 impl ConvTranspose1d {
@@ -331,11 +331,11 @@ impl ConvTranspose1d {
 /// `nn.ConvTranspose1d` with one group per channel.
 pub struct DepthwiseConvTranspose1d {
     /// `[channels, kernel]`.
-    weight: Array2<f32>,
-    bias: Array1<f32>,
-    stride: usize,
-    padding: usize,
-    output_padding: usize,
+    pub(super) weight: Array2<f32>,
+    pub(super) bias: Array1<f32>,
+    pub(super) stride: usize,
+    pub(super) padding: usize,
+    pub(super) output_padding: usize,
 }
 
 impl DepthwiseConvTranspose1d {
@@ -487,7 +487,8 @@ fn layer_norm_rows(x: &mut Array2<f32>, eps: f32) {
 }
 
 /// A linear layer from the style vector to a scale and shift per channel.
-struct StyleAffine {
+#[derive(Clone)]
+pub(super) struct StyleAffine {
     fc: LinearLayer,
 }
 
@@ -498,8 +499,14 @@ impl StyleAffine {
         })
     }
 
+    /// Channels it scales and shifts.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    pub(super) fn channels(&self) -> usize {
+        self.fc.out_features() / 2
+    }
+
     /// `(1 + gamma)` and `beta`.
-    fn scale_shift(&self, style: ArrayView1<f32>) -> (Array1<f32>, Array1<f32>) {
+    pub(super) fn scale_shift(&self, style: ArrayView1<f32>) -> (Array1<f32>, Array1<f32>) {
         let h = matmul(&self.fc, style.insert_axis(Axis(0)))
             .row(0)
             .to_owned();
@@ -541,7 +548,7 @@ impl AdaLayerNorm {
 /// the style. Kokoro's checkpoint has no weights for the instance norm's own
 /// affine, so it stays at one and zero.
 pub struct AdaIn1d {
-    affine: StyleAffine,
+    pub(super) affine: StyleAffine,
 }
 
 impl AdaIn1d {

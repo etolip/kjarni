@@ -3,7 +3,7 @@
 <title>kjarni wasm-gpu harness</title>
 <script type="module">
 import init, {
-  WasmModel, WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier,
+  WasmModel, WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmSpeaker,
 } from "/pkg/kjarni_wasm.js";
 
 const cosine = (a, b) => {
@@ -16,6 +16,42 @@ const plain = v => (v instanceof Map ? Object.fromEntries(v) : v);
 
 const bytes = async name =>
   new Uint8Array(await (await fetch(`/models/${name}`)).arrayBuffer());
+
+const maxDiff = (a, b) => {
+  if (a.length !== b.length) return Infinity;
+  let off = 0;
+  for (let i = 0; i < a.length; i++) off = Math.max(off, Math.abs(a[i] - b[i]));
+  return off;
+};
+
+// The tiny random Kokoro from kjarni-models' testdata, decoded on WebGPU,
+// against the CPU decoder and the audio Kokoro's PyTorch code makes with it.
+const tinyKokoro = async () => {
+  const tiny = async (name) => {
+    const res = await fetch(`/kokoro/${name}`);
+    if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
+    return res;
+  };
+  const speaker = WasmSpeaker.load(
+    await (await tiny("config.json")).text(),
+    new Uint8Array(await (await tiny("model.safetensors")).arrayBuffer()),
+    new Uint8Array(await (await tiny("voices.safetensors")).arrayBuffer()),
+  );
+  const expected = await (await tiny("expected.json")).json();
+  const onGpu = await speaker.useGpu();
+  const voices = speaker.voices();
+  const cases = [];
+  for (const c of expected.cases.filter((c) => voices.includes(c.voice))) {
+    const prosody = speaker.predict(c.phonemes, c.voice, c.speed);
+    const gpu = await speaker.decodeAsync(prosody, c.seed);
+    const cpu = speaker.decode(prosody, c.seed);
+    const peak = c.audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    cases.push({ phonemes: c.phonemes, off: maxDiff(gpu, c.audio), offCpu: maxDiff(gpu, cpu), peak });
+    prosody.free();
+  }
+  speaker.free();
+  return { onGpu, cases };
+};
 
 window.__run = async () => {
   await init();
@@ -30,6 +66,8 @@ window.__run = async () => {
   const adapter = await navigator.gpu.requestAdapter().catch(() => null);
   if (!adapter) return { skipped: "requestAdapter returned null", missing };
 
+  const kokoro = await tinyKokoro();
+
   const encoderBytes = await bytes("all-MiniLM-L6-v2-q8.kjq");
 
   let gpu;
@@ -42,6 +80,7 @@ window.__run = async () => {
     const lim = adapter.limits;
     return {
       missing,
+      kokoro,
       gpuLoadError: String(e),
       limits: {
         maxComputeInvocationsPerWorkgroup: lim.maxComputeInvocationsPerWorkgroup,
@@ -83,6 +122,7 @@ window.__run = async () => {
 
   return {
     missing,
+    kokoro,
     limits,
     dim,
     parity,

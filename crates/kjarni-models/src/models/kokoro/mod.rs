@@ -4,6 +4,8 @@
 pub mod albert;
 pub mod config;
 pub mod decoder;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+pub mod gpu;
 pub mod layers;
 pub mod model;
 pub mod predictor;
