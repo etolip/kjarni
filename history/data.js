@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797277111078,
+  "lastUpdate": 1797290010929,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9912,6 +9912,66 @@ window.BENCHMARK_DATA = {
             "value": 51.93,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.054"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5cfae1ed331c19f6a72bfd2bb69918a26efe21cf",
+          "message": "Kokoro decoder on the GPU, 16x faster in the browser (#462)\n\n* Kokoro's decoder on the GPU, natively and in the browser\n\nThe decoder from the first residual block to the vocoder's last\nconvolution runs on the GPU in one submission: convolutions as patches\ntimes weights (in row blocks past 64 MB), transposed convolutions as a\nproduct and an overlap-add, AdaIN as a two-pass mean and variance per\nchannel. The harmonic source and the STFTs stay on the CPU.\n\nKokoroModel::gpu_decoder and decode_gpu natively; WasmSpeaker.useGpu and\ndecodeAsync in the wasm-gpu build, falling back to the CPU without an\nadapter. 2.4 s of speech: 0.26 s in Chromium on WebGPU against 4.1 s on\nthe wasm CPU path, audio the CPU decoder's to 1e-5.\n\nThe tiny Kokoro test checks it against PyTorch and the CPU decoder, also\nwith the patches split. run-gpu.mjs checks it in the browser and takes\nKJARNI_WEBGPU=native to run on the machine's GPU; it passed\n--enable-features twice, which turned Vulkan off.\n\n* Destroy GPU buffers the pool lets go of\n\nIn the browser a dropped wgpu buffer is freed only when JavaScript's\ngarbage collector runs, so a model whose shapes change between calls\n(Kokoro, with every edit) ran WebGPU out of memory after a few calls.\nThe pool now destroys buffers nothing else holds once the frame that\nreleased them has been submitted.\n\n* Embedding sharing test: compare memory-mapped tables too",
+          "timestamp": "2026-12-14T22:45:32Z",
+          "tree_id": "e5afc99a16a6b7a3ea2795810ac2d7798b2f461f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/5cfae1ed331c19f6a72bfd2bb69918a26efe21cf"
+        },
+        "date": 1797290009985,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 688.3,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.005"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 62.17,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.986"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 422.31,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.103"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 26.45,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.083"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 474.75,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.24,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
           }
         ]
       }
