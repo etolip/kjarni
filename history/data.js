@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797331473291,
+  "lastUpdate": 1797332813970,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10092,6 +10092,66 @@ window.BENCHMARK_DATA = {
             "value": 26.64,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.977"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "713d7af846438d38f03001043f6caa4fedd734d8",
+          "message": "Kokoro in the browser reads words its dictionaries lack (#468)\n\nWasmSpeaker.missingWords lists the words misaki's dictionaries do not\nhave, and WasmSpeaker.loadFallback loads byt5-g2p from bytes to read\nthem, so a page downloads it only when a sentence needs it. The new\nregistry model byt5-g2p-tiny (CharsiuG2P's 8-layer ByT5, 29 MB) suits a\npage and also works with kjarni pronounce.\n\nT5 builds for wasm on the CPU. T5Model::byt5_from_bytes,\nByt5Fallback::from_bytes, Seq2SeqLoader::load_from_weights and\nbyt5_tokenizer_from_json load with no files on disk.\nEnglishG2p::phonemize_with takes the fallback per call.\n\nFixes #465.",
+          "timestamp": "2026-12-15T10:44:54Z",
+          "tree_id": "6d11b3e7ddfe860704f24403923c8ff8d3d9af14",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/713d7af846438d38f03001043f6caa4fedd734d8"
+        },
+        "date": 1797332813224,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 444.7,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.87,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.006"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 582.63,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.032"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 42.65,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.060"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 549.16,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.003"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 24.17,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 0.985"
           }
         ]
       }
