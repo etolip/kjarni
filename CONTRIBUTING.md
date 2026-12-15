@@ -17,8 +17,27 @@ open an issue first and say how you plan to do it.
 cargo build --release
 ```
 
-The workspace builds on Linux, macOS and Windows with a recent stable Rust. The
-GPU backend uses WebGPU (Vulkan, Metal or DirectX 12), so no CUDA toolkit is needed.
+The workspace builds on Linux, macOS and Windows with Rust 1.90 or newer (the
+workspace's `rust-version`). The GPU backend uses WebGPU (Vulkan, Metal or DirectX 12),
+so no CUDA toolkit is needed.
+
+The crates:
+
+```
+crates/
+├── kjarni/               # The task API: Embedder, Classifier, Transcriber, Speaker…
+├── kjarni-transformers/  # The engine: kernels, attention, GPU shaders, tokenizers
+├── kjarni-models/        # Each architecture: BERT, T5, BART, Llama, Qwen, Whisper, Kokoro…
+├── kjarni-search/        # BM25, vector and hybrid search
+├── kjarni-rag/           # Index writing and reading, chunking, document loading
+├── kjarni-ffi/           # The C ABI, and the C#, Go, Python and C++ bindings
+├── kjarni-cli/           # The kjarni command
+├── kjarni-wasm/          # The WebAssembly build and the kjarni-wasm npm package
+└── kjarni-examples/      # Examples
+```
+
+The Go module, the NuGet and PyPI packages and the npm package are published from this
+repository by CI on release.
 
 ## Tests
 
