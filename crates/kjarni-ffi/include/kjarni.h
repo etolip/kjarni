@@ -839,7 +839,7 @@ typedef struct KjarniSearcherConfig {
  */
 typedef struct KjarniSpeakerConfig {
   /**
-   * Kokoro runs on the CPU for now, whatever is set here.
+   * On the GPU the decoder runs there; the prosody predictor stays on the CPU.
    */
   enum KjarniDevice device;
   const char *cache_dir;

@@ -159,7 +159,7 @@ class Speaker:
             voice: The voice a call without one speaks in; "af_heart" when None.
                 Several separated by commas are mixed.
             speed: How fast a call without a speed speaks; above 1 is faster
-            device: "cpu" or "gpu"; Kokoro runs on the CPU for now
+            device: "cpu" or "gpu"; on the GPU the decoder runs there
             cache_dir: Directory to cache models
             quiet: Suppress progress output
             model_path: A local folder holding Kokoro, used instead of `model`.

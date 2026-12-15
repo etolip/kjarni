@@ -84,7 +84,7 @@ namespace Kjarni
         /// <param name="model">Model name; the default is "kokoro-82m", the only text-to-speech model in the registry.</param>
         /// <param name="voice">The voice a call without one speaks in; "af_heart" when null. Several separated by commas are mixed.</param>
         /// <param name="speed">How fast a call without a speed speaks; above 1 is faster.</param>
-        /// <param name="device">Compute device - "cpu" or "gpu". Kokoro runs on the CPU for now.</param>
+        /// <param name="device">Compute device - "cpu" or "gpu"; on the GPU the decoder runs there.</param>
         /// <param name="cacheDir">Directory to cache downloaded models.</param>
         /// <param name="quiet">Suppress progress output.</param>
         /// <param name="modelPath">A local folder holding Kokoro, used instead of <paramref name="model"/> when given. Text needs the English dictionaries kjarni-ai/Kokoro-82M has; phonemes do not.</param>

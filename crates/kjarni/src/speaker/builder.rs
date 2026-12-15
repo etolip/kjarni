@@ -84,7 +84,8 @@ impl SpeakerBuilder {
         self
     }
 
-    /// Set the device. Kokoro runs on the CPU for now, whatever is set here.
+    /// Set the device. On the GPU, the decoder (nearly all of the time) runs
+    /// there and the prosody predictor stays on the CPU.
     pub fn device(mut self, device: KjarniDevice) -> Self {
         self.device = device;
         self
@@ -95,7 +96,8 @@ impl SpeakerBuilder {
         self.device(KjarniDevice::Cpu)
     }
 
-    /// Use the GPU. Kokoro runs on the CPU for now; see #398.
+    /// Decode on the GPU. Building fails with `GpuUnavailable` when there is
+    /// none.
     pub fn gpu(self) -> Self {
         self.device(KjarniDevice::Gpu)
     }
