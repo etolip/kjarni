@@ -12,6 +12,11 @@
   `WasmSpeaker.addVoices` adds voices after loading. The f32 download and
   everything that reads it are unchanged.
 
+- **A WebGPU build of the WebAssembly engine on each release.**
+  `kjarni-wasm-gpu.tar.gz` sits beside `kjarni-wasm.tar.gz`: the same
+  bundle with `wasm-gpu`, so Kokoro's decoder and the encoders run on the GPU
+  where the browser has one. npm keeps the CPU build.
+
 - **`kjarni speak --voice` has no short form.** `-v` belonged to both
   `--voice` and the global `--verbose`; it is `--verbose` again.
 
