@@ -86,6 +86,7 @@ pub fn router(state: Arc<AppState>, options: RouterOptions) -> Router {
         .route("/embeddings", post(tasks::embeddings))
         .route("/audio/transcriptions", post(audio::transcriptions))
         .route("/audio/translations", post(audio::translations))
+        .route("/audio/diarizations", post(audio::diarizations))
         .route("/audio/speech", post(audio::speech))
         .route("/audio/live", get(live::live))
         .route("/rerank", post(tasks::rerank))

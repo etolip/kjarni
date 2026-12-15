@@ -4,6 +4,7 @@ pub mod chat;
 pub mod classifier;
 pub mod common;
 pub mod context;
+pub mod diarizer;
 pub mod embedder;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod folder_search;
@@ -39,6 +40,7 @@ pub use kjarni_models::models::clip::{
 };
 
 pub use crate::classifier::Classifier;
+pub use crate::diarizer::Diarizer;
 pub use crate::embedder::Embedder;
 pub use crate::indexer::Indexer;
 pub use crate::ner::EntityRecognizer;

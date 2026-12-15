@@ -12,6 +12,20 @@
   byt5-g2p-tiny`. T5 now builds for wasm on the CPU, and
   `T5Model::byt5_from_bytes` and `Byt5Fallback::from_bytes` load from
   bytes. Fixes #465.
+
+- **Who speaks when, without a transcript.** `kjarni diarize meeting.wav`
+  prints each speaker turn (`00:00:01.20 - 00:00:04.85  Speaker 1`), or JSON
+  with `--format json` or RTTM, the format pyannote and the DIHARD scoring
+  tools read, with `--format rttm`; `--max-speakers N` keeps the N voices
+  heard longest. The same is `kjarni::Diarizer` (`Diarizer::builder()
+  .build().await?.diarize_file(path)`, or `diarize_audio` for samples),
+  `Diarizer` in Python and C#, `NewDiarizer` in Go, `kjarni::Diarizer` in
+  C++, `kjarni_diarizer_*` in C, and `POST /v1/audio/diarizations` in
+  `kjarni serve`, which takes the same upload as
+  `/v1/audio/transcriptions`. The model is the one `--speakers` uses,
+  Nemotron 3 Diarization, and its turns match transformers' to within a
+  frame on the test recording. Fixes #463.
+
 - **byt5-g2p is prompted as its authors prompt it.** `kjarni pronounce`,
   `Pronouncer` and Kokoro's reading of words its dictionaries lack ended the
   prompt with `</s>`, which CharsiuG2P's authors leave out

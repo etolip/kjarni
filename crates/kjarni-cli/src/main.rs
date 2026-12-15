@@ -311,6 +311,12 @@ async fn main() -> Result<()> {
             })
             .await
         }
+        Commands::Diarize {
+            file,
+            max_speakers,
+            format,
+            quiet,
+        } => commands::diarize::run(&file, max_speakers, &format, quiet).await,
         Commands::Transcribe {
             file,
             model,

@@ -10,17 +10,27 @@ use ndarray::{Array2, s};
 use super::types::{TranscriptionResult, TranscriptionSegment, TranscriptionWord};
 use super::{TranscriberError, TranscriberResult};
 
-/// The speaker model, Nemotron 3 Diarization, loaded once and shared by any
-/// number of transcribers through [`Transcriber::with_speakers`](super::Transcriber::with_speakers).
+/// The speaker model, Nemotron 3 Diarization: who speaks when, on its own
+/// with [`Diarizer::diarize_file`] (see [`crate::diarizer`]), or shared by
+/// any number of transcribers through
+/// [`Transcriber::with_speakers`](super::Transcriber::with_speakers).
 #[derive(Clone)]
-pub struct Diarizer(pub(super) Arc<NemotronDiarizer>);
+pub struct Diarizer {
+    pub(crate) model: Arc<NemotronDiarizer>,
+    /// The most speakers [`Diarizer::diarize_file`] names. A transcriber
+    /// takes its own limit.
+    pub(crate) max_speakers: Option<usize>,
+}
 
 impl Diarizer {
     /// Loads the speaker model, downloading it on first use.
     pub async fn load(quiet: bool) -> TranscriberResult<Self> {
         NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, quiet)
             .await
-            .map(|d| Self(Arc::new(d)))
+            .map(|d| Self {
+                model: Arc::new(d),
+                max_speakers: None,
+            })
             .map_err(TranscriberError::ModelLoadFailed)
     }
 }
@@ -30,7 +40,7 @@ const FRAME_SECONDS: f32 = 0.01;
 
 /// A speaker is heard in a frame where their probability is above this, as
 /// the diarizer's own segments are cut.
-const ACTIVE: f32 = 0.5;
+pub(crate) const ACTIVE: f32 = 0.5;
 
 /// The speaker heard from `start` to `end` seconds: the one active in the
 /// most of those frames, weighted by probability. A span with no one active,
@@ -117,7 +127,7 @@ fn smooth_short_turns(words: &mut [&mut TranscriptionWord]) {
 /// `probs` with only the `n` speakers heard longest, the time each is
 /// active weighted by probability. The others' columns are cleared, so their
 /// words go to whoever is heard nearest them, as a pause does.
-pub(super) fn keep_speakers(mut probs: Array2<f32>, n: usize) -> Array2<f32> {
+pub(crate) fn keep_speakers(mut probs: Array2<f32>, n: usize) -> Array2<f32> {
     let heard: Vec<f32> = probs
         .columns()
         .into_iter()

@@ -1754,6 +1754,10 @@ mod with_models {
     /// A multipart upload of `file` from the repository's fixtures, with
     /// `fields`.
     fn upload(file: &str, fields: &[(&str, &str)]) -> Request<Body> {
+        upload_to("/v1/audio/transcriptions", file, fields)
+    }
+
+    fn upload_to(route: &str, file: &str, fields: &[(&str, &str)]) -> Request<Body> {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../kjarni/tests/fixtures")
             .join(file);
@@ -1773,7 +1777,7 @@ mod with_models {
         );
         body.extend(std::fs::read(&path).unwrap());
         body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
-        Request::post("/v1/audio/transcriptions")
+        Request::post(route)
             .header(
                 header::CONTENT_TYPE,
                 format!("multipart/form-data; boundary={boundary}"),
@@ -1796,6 +1800,72 @@ mod with_models {
             let param = body["error"]["param"].as_str().unwrap();
             assert!(field.starts_with(param), "{field}: {body}");
         }
+    }
+
+    /// A bad limit or format is refused before the speaker model loads.
+    #[tokio::test]
+    async fn bad_diarization_fields_are_refused() {
+        for (field, value) in [
+            ("max_speakers", "0"),
+            ("max_speakers", "two"),
+            ("response_format", "srt"),
+        ] {
+            let request = upload_to("/v1/audio/diarizations", "speech.wav", &[(field, value)]);
+            let (status, body) = send(app(), request).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{field}={value}");
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["error"]["param"], field, "{body}");
+        }
+    }
+
+    /// Who speaks when, through the server: the turns the library gives, as
+    /// JSON and as RTTM, and one speaker at a limit of one.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads nemotron-diarization"]
+    async fn diarizations_match_the_library() {
+        let route = "/v1/audio/diarizations";
+        let (status, body) = send(app(), upload_to(route, "two_speakers.flac", &[])).await;
+        assert_eq!(status, StatusCode::OK);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../kjarni/tests/fixtures/two_speakers.flac");
+        let want = kjarni::Diarizer::builder()
+            .quiet()
+            .build()
+            .await
+            .unwrap()
+            .diarize_file(&path)
+            .unwrap();
+        assert_eq!(body["speakers"], json!(want.speakers));
+        assert_eq!(body["duration"], json!(want.duration_secs));
+        let segments = body["segments"].as_array().unwrap();
+        assert_eq!(segments.len(), want.turns.len());
+        for (got, want) in segments.iter().zip(&want.turns) {
+            assert_eq!(got["start"], json!(want.start));
+            assert_eq!(got["end"], json!(want.end));
+            assert_eq!(got["speaker"], json!(want.speaker));
+        }
+
+        let (status, rttm) = send(
+            app(),
+            upload_to(route, "two_speakers.flac", &[("response_format", "rttm")]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            String::from_utf8(rttm).unwrap(),
+            want.to_rttm("two_speakers")
+        );
+
+        let (status, body) = send(
+            app(),
+            upload_to(route, "two_speakers.flac", &[("max_speakers", "1")]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["speakers"], 1, "{body}");
     }
 
     /// Kennedy, a LibriVox reader, then Kennedy again, through the server: the

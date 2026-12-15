@@ -2,6 +2,7 @@
 mod callback;
 mod chat;
 mod classifier;
+mod diarizer;
 mod embedder;
 mod error;
 #[cfg(feature = "image-io")]

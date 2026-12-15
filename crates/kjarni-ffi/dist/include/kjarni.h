@@ -186,6 +186,11 @@ typedef struct KjarniChatConversation KjarniChatConversation;
 typedef struct KjarniClassifier KjarniClassifier;
 
 /**
+ * Opaque handle to a Diarizer.
+ */
+typedef struct KjarniDiarizer KjarniDiarizer;
+
+/**
  * Opaque handle to an Embedder instance.
  */
 typedef struct KjarniEmbedder KjarniEmbedder;
@@ -430,6 +435,57 @@ typedef struct KjarniClassBatch {
   struct KjarniClassResults *items;
   uintptr_t len;
 } KjarniClassBatch;
+
+/**
+ * Configuration for a Diarizer.
+ */
+typedef struct KjarniDiarizerConfig {
+  /**
+   * At most this many speakers, the ones heard longest; speech the model
+   * gives to anyone else goes to the kept speaker heard nearest it. 0 for
+   * no limit.
+   */
+  uintptr_t max_speakers;
+  /**
+   * Non-zero suppresses download progress.
+   */
+  int32_t quiet;
+} KjarniDiarizerConfig;
+
+/**
+ * One stretch of speech by one speaker.
+ */
+typedef struct KjarniSpeakerTurn {
+  /**
+   * Seconds from the start of the recording.
+   */
+  float start;
+  float end;
+  /**
+   * Numbered from 0 in the order speakers are first heard.
+   */
+  uintptr_t speaker;
+} KjarniSpeakerTurn;
+
+/**
+ * Who speaks when. Free with [`kjarni_diarization_free`].
+ */
+typedef struct KjarniDiarization {
+  /**
+   * Sorted by start time, then speaker. Two speakers' turns overlap where
+   * they talk at once.
+   */
+  struct KjarniSpeakerTurn *turns;
+  uintptr_t len;
+  /**
+   * How many speakers are heard.
+   */
+  uintptr_t speakers;
+  /**
+   * The recording's length in seconds.
+   */
+  float duration_secs;
+} KjarniDiarization;
 
 /**
  * Configuration for creating an Embedder.
@@ -1526,6 +1582,84 @@ enum KjarniErrorCode kjarni_classifier_labels(const struct KjarniClassifier *cla
  *   not been freed.
  */
 uintptr_t kjarni_classifier_num_labels(const struct KjarniClassifier *classifier);
+
+/**
+ * Get default diarizer configuration: no speaker limit.
+ */
+struct KjarniDiarizerConfig kjarni_diarizer_config_default(void);
+
+/**
+ * Create a new Diarizer. Downloads the model (about 400 MB) on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_diarizer_new(const struct KjarniDiarizerConfig *config,
+                                         struct KjarniDiarizer **out);
+
+/**
+ * Free a Diarizer.
+ *
+ * # Safety
+ *
+ * `diarizer` must be null, or a handle from `kjarni_diarizer_new` not
+ * already freed.
+ */
+void kjarni_diarizer_free(struct KjarniDiarizer *diarizer);
+
+/**
+ * Who speaks when in an audio file (WAV, MP3, FLAC, OGG and the other
+ * formats the transcriber reads).
+ *
+ * # Safety
+ *
+ * - `diarizer` must be a live handle; `path` a nul-terminated string.
+ * - `out` must be a valid, writable pointer. It is written on success and
+ *   on failure; free it with `kjarni_diarization_free` either way.
+ */
+enum KjarniErrorCode kjarni_diarizer_diarize_file(const struct KjarniDiarizer *diarizer,
+                                                  const char *path,
+                                                  struct KjarniDiarization *out);
+
+/**
+ * Who speaks when in `len` mono samples at `sample_rate`.
+ *
+ * # Safety
+ *
+ * - `diarizer` must be a live handle; `samples` must point to `len` floats
+ *   (or be null with `len` 0).
+ * - `out` as for `kjarni_diarizer_diarize_file`.
+ */
+enum KjarniErrorCode kjarni_diarizer_diarize_audio(const struct KjarniDiarizer *diarizer,
+                                                   const float *samples,
+                                                   uintptr_t len,
+                                                   uint32_t sample_rate,
+                                                   struct KjarniDiarization *out);
+
+/**
+ * The turns as RTTM, the format pyannote and the DIHARD scoring tools read:
+ * one `SPEAKER` line a turn, `file_id` naming the recording (null for
+ * "audio"), speakers as `speaker_1`, `speaker_2` and so on. Free with
+ * `kjarni_string_free`. Null if `diarization` is null or `file_id` is not
+ * UTF-8.
+ *
+ * # Safety
+ *
+ * `diarization` must be null or point to a diarization Kjarni wrote;
+ * `file_id` null or nul-terminated.
+ */
+char *kjarni_diarization_to_rttm(const struct KjarniDiarization *diarization, const char *file_id);
+
+/**
+ * Free a diarization's turns.
+ *
+ * # Safety
+ *
+ * `diarization` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_diarization_free(struct KjarniDiarization diarization);
 
 /**
  * Get default embedder configuration.

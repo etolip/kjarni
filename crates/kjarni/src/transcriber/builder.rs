@@ -322,7 +322,7 @@ impl TranscriberBuilder {
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
         model.check(self.language.as_deref(), self.task)?;
         let diarizer = if self.speakers {
-            Some(super::speakers::Diarizer::load(self.quiet).await?.0)
+            Some(super::speakers::Diarizer::load(self.quiet).await?.model)
         } else {
             None
         };

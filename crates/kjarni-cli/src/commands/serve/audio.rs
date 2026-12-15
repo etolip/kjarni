@@ -299,6 +299,97 @@ async fn run(
     Ok(render(&result, format, task, words))
 }
 
+/// Who speaks when, from the same upload `/v1/audio/transcriptions` takes:
+/// `file`, and optionally `max_speakers` and `response_format` (`json`, the
+/// default, or `rttm`). JSON numbers speakers from 0, as `verbose_json`
+/// transcripts do.
+pub async fn diarizations(
+    State(app): State<Arc<AppState>>,
+    mut form: Multipart,
+) -> Result<Response, ApiError> {
+    let bad_form =
+        |e: axum::extract::multipart::MultipartError| ApiError::bad_request(e.body_text());
+    let (mut file, mut max_speakers, mut rttm) = (None, None, false);
+    while let Some(field) = form.next_field().await.map_err(bad_form)? {
+        match field.name().unwrap_or_default() {
+            "file" => {
+                let name = field.file_name().map(str::to_string);
+                file = Some((name, field.bytes().await.map_err(bad_form)?.to_vec()));
+            }
+            "max_speakers" => {
+                max_speakers = Some(count(
+                    "max_speakers",
+                    &field.text().await.map_err(bad_form)?,
+                )?)
+            }
+            "response_format" => {
+                rttm = match field.text().await.map_err(bad_form)?.trim() {
+                    "json" | "" => false,
+                    "rttm" => true,
+                    other => {
+                        return Err(ApiError::invalid(
+                            "response_format",
+                            format!("response_format must be json or rttm, not '{other}'"),
+                        ));
+                    }
+                }
+            }
+            // model: there is one speaker model.
+            _ => {}
+        }
+    }
+    let Some((file_name, bytes)) = file else {
+        return Err(ApiError::invalid(
+            "file",
+            "send the audio as a 'file' field",
+        ));
+    };
+    let extension = audio_format(file_name.as_deref(), &bytes)?;
+    let diarizer = app
+        .models
+        .diarizer()
+        .await?
+        .with_max_speakers(max_speakers)
+        .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?;
+
+    let result = tokio::task::spawn_blocking(move || {
+        let mut temp = tempfile::Builder::new()
+            .suffix(&format!(".{extension}"))
+            .tempfile()
+            .map_err(ApiError::internal)?;
+        temp.write_all(&bytes).map_err(ApiError::internal)?;
+        diarizer
+            .diarize_file(temp.path())
+            .map_err(|e| ApiError::bad_request(format!("could not diarize the audio: {e}")))
+    })
+    .await
+    .map_err(ApiError::internal)??;
+
+    if rttm {
+        let id = file_name
+            .as_deref()
+            .and_then(|n| std::path::Path::new(n).file_stem())
+            .and_then(|s| s.to_str())
+            .unwrap_or("audio");
+        return Ok((
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            result.to_rttm(id),
+        )
+            .into_response());
+    }
+    let segments: Vec<_> = result
+        .turns
+        .iter()
+        .map(|t| json!({ "start": t.start, "end": t.end, "speaker": t.speaker }))
+        .collect();
+    Ok(Json(json!({
+        "duration": result.duration_secs,
+        "speakers": result.speakers,
+        "segments": segments,
+    }))
+    .into_response())
+}
+
 /// A `response_format` `/v1/audio/speech` can give. MP3, Opus, AAC and FLAC
 /// come with kjarni-ai/kjarni#445.
 fn speech_format(name: Option<&str>) -> Result<(&'static str, &'static str), ApiError> {

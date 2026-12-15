@@ -383,6 +383,16 @@ curl http://127.0.0.1:8080/v1/audio/transcriptions -F file=@meeting.mp3 \
   -F response_format=verbose_json -F speakers=true -F "timestamp_granularities[]=word"
 ```
 
+`/v1/audio/diarizations` says who speaks when without a transcript. It takes
+the same upload, with `max_speakers=N` and `response_format` `json` (each turn's
+`start`, `end` and `speaker`, 0 for the first voice heard) or `rttm`.
+`kjarni diarize meeting.wav` does the same from the command line, with
+`--format json` or `--format rttm`.
+
+```bash
+curl http://127.0.0.1:8080/v1/audio/diarizations -F file=@meeting.mp3 -F response_format=rttm
+```
+
 `/v1/audio/live` transcribes audio as it arrives, over a WebSocket, with
 `kyutai-stt-1b-en-fr`. Send binary messages of mono samples, 16-bit
 (`encoding=pcm_s16le`, the default) or 32-bit float (`pcm_f32le`), at the

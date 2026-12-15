@@ -1053,6 +1053,30 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniDiarizerConfig
+        {
+            public UIntPtr MaxSpeakers;
+            public int Quiet;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniSpeakerTurn
+        {
+            public float Start;
+            public float End;
+            public UIntPtr Speaker;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniDiarization
+        {
+            public IntPtr Turns;
+            public UIntPtr Len;
+            public UIntPtr Speakers;
+            public float DurationSecs;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniStringArray
         {
             public IntPtr Strings;
@@ -1289,6 +1313,39 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_string_array_free(KjarniStringArray arr);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniDiarizerConfig kjarni_diarizer_config_default();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_diarizer_new(
+            ref KjarniDiarizerConfig config,
+            out IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_diarizer_free(IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_diarizer_diarize_file(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            out KjarniDiarization result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_diarizer_diarize_audio(
+            IntPtr handle,
+            float[] samples,
+            UIntPtr len,
+            uint sampleRate,
+            out KjarniDiarization result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr kjarni_diarization_to_rttm(
+            ref KjarniDiarization diarization,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string? fileId);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_diarization_free(KjarniDiarization diarization);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniSpeakerConfig kjarni_speaker_config_default();

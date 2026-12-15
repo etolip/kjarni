@@ -25,6 +25,7 @@ from .summarizer import Summarizer
 from .translator import Translator
 from .pronouncer import Pronouncer
 from .speaker import Speaker, Speech
+from .diarizer import Diarizer, Diarization, SpeakerTurn
 from .image_index import ImageIndex, ImageHit, ScanReport
 from ._ffi import version, KjarniException
 
@@ -58,6 +59,9 @@ __all__ = [
     "Word",
     "Speaker",
     "Speech",
+    "Diarizer",
+    "Diarization",
+    "SpeakerTurn",
     "models",
     "DownloadProgress",
     "TranscriptionProgress",

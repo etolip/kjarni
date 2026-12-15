@@ -556,6 +556,32 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Who speaks when in a recording, without a transcript
+    ///
+    /// Each turn as `00:00:01.20 - 00:00:04.85  Speaker 1`, by NVIDIA's
+    /// Nemotron 3 Diarization (up to 8 voices, a 400 MB download on first
+    /// use). `--format rttm` writes the format pyannote and the DIHARD
+    /// scoring tools read.
+    Diarize {
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
+        file: String,
+
+        /// At most this many speakers, for a recording known to have that
+        /// few: the voices heard longest are kept, and speech given to the
+        /// others goes to whoever is heard nearest it
+        #[arg(long, value_name = "N")]
+        max_speakers: Option<usize>,
+
+        /// Output format: text, json (speakers numbered from 0, as in the
+        /// API) or rttm
+        #[arg(short, long, default_value = "text")]
+        format: String,
+
+        /// No download progress
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Transcribe audio to text
     Transcribe {
         /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
@@ -2395,6 +2421,45 @@ mod tests {
                 assert_eq!(dst, Some("is".to_string()));
             }
             _ => panic!("Expected Translate command"),
+        }
+    }
+
+    #[test]
+    fn diarize_takes_a_file_a_limit_and_a_format() {
+        let cli = parse_args(&["diarize", "meeting.wav"]).unwrap();
+        match cli.command {
+            Commands::Diarize {
+                file,
+                max_speakers,
+                format,
+                quiet,
+            } => {
+                assert_eq!(file, "meeting.wav");
+                assert_eq!(max_speakers, None);
+                assert_eq!(format, "text");
+                assert!(!quiet);
+            }
+            _ => panic!("Expected Diarize command"),
+        }
+        let cli = parse_args(&[
+            "diarize",
+            "meeting.wav",
+            "--max-speakers",
+            "2",
+            "--format",
+            "rttm",
+        ])
+        .unwrap();
+        match cli.command {
+            Commands::Diarize {
+                max_speakers,
+                format,
+                ..
+            } => {
+                assert_eq!(max_speakers, Some(2));
+                assert_eq!(format, "rttm");
+            }
+            _ => panic!("Expected Diarize command"),
         }
     }
 

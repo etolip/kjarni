@@ -143,9 +143,10 @@ func WithSpeakers(enabled bool) Option {
 	}
 }
 
-// WithMaxSpeakers makes a Transcriber with WithSpeakers name at most n
-// speakers, for a recording known to have that few: the voices heard longest
-// are kept, and the words of the others go to whoever is heard nearest them.
+// WithMaxSpeakers makes a Transcriber with WithSpeakers, or a Diarizer, name
+// at most n speakers, for a recording known to have that few: the voices
+// heard longest are kept, and the words of the others go to whoever is heard
+// nearest them.
 func WithMaxSpeakers(n int) Option {
 	return func(o *options) {
 		o.maxSpeakers = n
