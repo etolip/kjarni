@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797336764107,
+  "lastUpdate": 1797340131233,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10212,6 +10212,66 @@ window.BENCHMARK_DATA = {
             "value": 20.61,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 1.002"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "73c0cc7602b85790187ab30f501b04cb18ee804b",
+          "message": "Say a word the way you want it said (#470)\n\nText to speech reads misaki's markup where a word is used:\n[Kokoro](/kˈOkəɹO/) for phonemes, [read](+2) for stress, [1984](#a#)\nfor number flags, matching misaki 0.9.4 in American and British English.\n\nA dictionary file, one word per line then /phonemes/ or another\nspelling, goes ahead of the built-in dictionaries and is found as their\nwords are, with 's and other endings: kjarni speak --lexicon,\nSpeakerBuilder::lexicon and pronounce, Speaker::pronounce and\nload_lexicon, kjarni_speaker_pronounce and kjarni_speaker_load_lexicon\nin C, and the same in Python, C#, Go and C++.\n\nPhonemes with a symbol Kokoro has no sound for are refused with a\nmessage naming it.\n\nFixes #450.",
+          "timestamp": "2026-12-15T12:37:41Z",
+          "tree_id": "c0d1961dcf9efdee3b13be69c78c0fe724c0e48f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/73c0cc7602b85790187ab30f501b04cb18ee804b"
+        },
+        "date": 1797340130713,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 504.9,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.002"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 415.71,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.908"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 28.76,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.268"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 470.39,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.03,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.021"
           }
         ]
       }
