@@ -212,3 +212,52 @@ mod kokoro_82m {
         assert_eq!(whole.samples.len(), total - 240 * (pieces.len() - 1));
     }
 }
+
+/// On the GPU only the decoder moves; each piece of a longer text gets the
+/// noise it has on the CPU, so the audio is the CPU's to rounding. The CPU
+/// path is the one checked against PyTorch.
+#[tokio::test]
+#[ignore = "GPU required"]
+async fn tiny_speaker_on_the_gpu_speaks_as_on_the_cpu() {
+    let cpu = tiny_speaker().await;
+    let gpu = Speaker::builder("")
+        .model_path(tiny())
+        .voice("tiny_a")
+        .fallback(false)
+        .gpu()
+        .quiet()
+        .build()
+        .await
+        .unwrap();
+    assert!(gpu.is_gpu() && !cpu.is_gpu());
+
+    let (_, voice, speed) = cpu.resolve(&SpeakOptions::default()).unwrap();
+    let phonemes = "həlˈO wˈɜɹld.";
+    let mut first = Vec::new();
+    // Each piece of a longer text has its own noise.
+    for piece in 0..3 {
+        let a = cpu.synthesize(phonemes, &voice, speed, piece).unwrap();
+        let b = gpu.synthesize(phonemes, &voice, speed, piece).unwrap();
+        assert_eq!(a.len(), b.len());
+        let peak = a.iter().fold(0f32, |m, x| m.max(x.abs()));
+        let off = a
+            .iter()
+            .zip(&b)
+            .fold(0f32, |m, (x, y)| m.max((x - y).abs()));
+        assert!(peak > 0.0);
+        assert!(
+            off < 1e-5,
+            "piece {piece}: GPU differs from CPU by {off} (peak {peak})"
+        );
+        if piece == 0 {
+            first = a;
+        } else {
+            assert_ne!(a, first, "piece {piece} has the first piece's noise");
+        }
+    }
+
+    let spoken = gpu
+        .speak_phonemes(phonemes, &SpeakOptions::default())
+        .unwrap();
+    assert_eq!(spoken.samples.len(), first.len());
+}

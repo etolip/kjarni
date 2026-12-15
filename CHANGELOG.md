@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`kjarni speak --gpu` decodes on the GPU.** `Speaker` built for the GPU
+  (`.gpu()` in Rust, `device="gpu"` in the bindings, `--gpu` for `speak` and
+  `serve`) puts Kokoro's decoder there and keeps the prosody predictor on
+  the CPU; without a GPU, building fails with `GpuUnavailable` as the other
+  models do. On an RTX A2000, `kjarni speak` makes 17 s of speech in 3.0 s
+  against 6.3 s on the CPU, loading included, with the same audio. Fixes
+  #464.
 - **Marian saved by a current transformers loads.** transformers computes
   Marian's sinusoidal position tables and no longer saves them, so a Marian
   fine-tuned or converted today failed with `tensor

@@ -398,7 +398,7 @@ pub enum Commands {
         #[arg(long)]
         no_fallback: bool,
 
-        /// Use GPU (Kokoro runs on the CPU for now)
+        /// Decode on the GPU
         #[arg(long)]
         gpu: bool,
 

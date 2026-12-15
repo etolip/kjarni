@@ -18,7 +18,7 @@ use std::ptr;
 /// Configuration for a Speaker.
 #[repr(C)]
 pub struct KjarniSpeakerConfig {
-    /// Kokoro runs on the CPU for now, whatever is set here.
+    /// On the GPU the decoder runs there; the prosody predictor stays on the CPU.
     pub device: KjarniDevice,
     pub cache_dir: *const c_char,
     /// Model name. Null for "kokoro-82m", the only one in the registry.

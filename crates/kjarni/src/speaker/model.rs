@@ -3,9 +3,11 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use kjarni_models::models::kokoro::gpu::GpuDecoder;
 use kjarni_models::models::kokoro::{KokoroModel, Noise, Voice};
 use kjarni_models::tts::g2p::byt5::Byt5Fallback;
 use kjarni_models::tts::g2p::{EnglishG2p, Fallback, lexicon_file};
+use kjarni_transformers::WgpuContext;
 use kjarni_transformers::models::{ModelArchitecture, ModelType};
 
 use crate::common::{KjarniDevice, KjarniError, ensure_model_downloaded};
@@ -40,6 +42,10 @@ impl Fallback for LazyByt5 {
 /// Speaks text with Kokoro-82M: English text to phonemes, then speech.
 pub struct Speaker {
     model: KokoroModel,
+    /// The decoder's weights on the GPU, when built for one. The text
+    /// encoder and the prosody predictor stay on the CPU: they are small and
+    /// step through an LSTM, and the decoder is nearly all the time.
+    gpu: Option<GpuDecoder>,
     model_name: String,
     lexicon: Option<PathBuf>,
     byt5: Option<PathBuf>,
@@ -82,9 +88,6 @@ impl Speaker {
 
     pub(crate) async fn from_builder(b: SpeakerBuilder) -> SpeakerResult<Self> {
         let speed = check_speed(b.speed)?;
-        if b.device == KjarniDevice::Gpu && !b.quiet {
-            eprintln!("Kokoro runs on the CPU for now.");
-        }
         let cache = b.cache_dir.as_deref();
         let (dir, model_name) = match &b.model_path {
             Some(path) => (
@@ -119,9 +122,25 @@ impl Speaker {
             model: model_name.clone(),
             source,
         })?;
+        let gpu = if b.device == KjarniDevice::Gpu {
+            let context = WgpuContext::new()
+                .await
+                .map_err(|_| KjarniError::GpuUnavailable)?;
+            let decoder =
+                model
+                    .gpu_decoder(&context)
+                    .map_err(|source| KjarniError::LoadFailed {
+                        model: model_name.clone(),
+                        source,
+                    })?;
+            Some(decoder)
+        } else {
+            None
+        };
         let lexicon = lexicon_file(&dir).ok().filter(|p| p.exists());
         let speaker = Self {
             model,
+            gpu,
             model_name,
             lexicon,
             byt5,
@@ -144,6 +163,33 @@ impl Speaker {
             voice: voice.to_string(),
             available: self.voices().join(", "),
         }
+    }
+
+    /// Whether the decoder runs on the GPU.
+    pub fn is_gpu(&self) -> bool {
+        self.gpu.is_some()
+    }
+
+    /// One piece of phonemes spoken: on the GPU when there is one, with the
+    /// noise seeded by the piece's place so the same text gives the same audio.
+    pub(super) fn synthesize(
+        &self,
+        phonemes: &str,
+        voice: &Voice,
+        speed: f32,
+        piece: usize,
+    ) -> SpeakerResult<Vec<f32>> {
+        let noise = Noise::Seed(self.seed ^ piece as u64);
+        let Some(gpu) = &self.gpu else {
+            return Ok(self.model.synthesize(phonemes, voice, speed, noise)?.audio);
+        };
+        let ids = self.model.tokenize(phonemes)?;
+        let style = voice.style(phonemes.chars().count());
+        let prosody = self.model.predict(&ids, style, speed)?;
+        // The readback drives the device itself, so this needs no runtime.
+        Ok(futures::executor::block_on(
+            self.model.decode_gpu(gpu, &prosody, style, noise),
+        )?)
     }
 
     /// The registry name, or the name of the folder the model was loaded from.
@@ -190,7 +236,7 @@ impl Speaker {
         Ok(cell.get_or_init(|| g2p).clone())
     }
 
-    fn resolve(&self, options: &SpeakOptions) -> SpeakerResult<(String, Voice, f32)> {
+    pub(super) fn resolve(&self, options: &SpeakOptions) -> SpeakerResult<(String, Voice, f32)> {
         let name = options.voice.clone().unwrap_or_else(|| self.voice.clone());
         let voice = self
             .model
@@ -240,10 +286,8 @@ impl Speaker {
         let (_, voice, speed) = self.resolve(options)?;
         let mut audio = Vec::new();
         for (i, piece) in pieces(phonemes).iter().enumerate() {
-            let out =
-                self.model
-                    .synthesize(piece, &voice, speed, Noise::Seed(self.seed ^ i as u64))?;
-            crossfade(&mut audio, &out.audio, JOIN_SAMPLES);
+            let out = self.synthesize(piece, &voice, speed, i)?;
+            crossfade(&mut audio, &out, JOIN_SAMPLES);
         }
         if audio.is_empty() {
             return Err(SpeakerError::EmptyText);
@@ -296,18 +340,11 @@ impl Iterator for SpeechStream<'_> {
         let (i, piece) = self.pieces.next()?;
         let s = self.speaker;
         Some(
-            s.model
-                .synthesize(
-                    &piece,
-                    &self.voice,
-                    self.speed,
-                    Noise::Seed(s.seed ^ i as u64),
-                )
-                .map(|out| Speech {
-                    samples: out.audio,
+            s.synthesize(&piece, &self.voice, self.speed, i)
+                .map(|samples| Speech {
+                    samples,
                     sample_rate: s.sample_rate(),
-                })
-                .map_err(SpeakerError::from),
+                }),
         )
     }
 }
