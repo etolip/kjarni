@@ -377,16 +377,74 @@ def verify_quantized(model_dir: Path, kjq_path: Path):
     print(f"  Verification passed!")
 
 
+def quantize_kokoro(model_dir: Path, output_path: Path):
+    """Write Kokoro as one KJQ8 file, 113 MB instead of 327, plus one file per voice.
+
+    The audio decoder's weight matrices and convolution kernels are
+    block-quantised to int8 (storage 3: BlockQ8_0 over the flattened tensor, so
+    convolutions qualify) and everything else is f16 (storage 2). The small
+    tensors stay f16 on purpose: Snake's alpha is a divisor, and an alpha that
+    rounds to zero in its block turns every sample into NaN. int8 anywhere before the decoder moves the predicted durations,
+    so a sentence comes out a different length; in the decoder it does not, and
+    the speech differs from f32 about as much as two random seeds do. The loader
+    expands everything to f32.
+
+    Beside the .kjq, `voices/<name>.safetensors` holds each voice on its own, so
+    a page downloads half a megabyte for the voice it uses rather than all 54.
+    """
+    from safetensors.numpy import load_file, save_file
+
+    config_bytes = (model_dir / "config.json").read_bytes()
+    weights = load_file(str(model_dir / "model.safetensors"))
+    decoder_blocks = 0
+
+    with open(output_path, "wb") as f:
+        f.write(b"KJQ8")
+        f.write(struct.pack("<I", len(config_bytes)))
+        f.write(config_bytes)
+        f.write(struct.pack("<I", 2))
+        f.write(b"{}")
+        f.write(struct.pack("<I", len(weights)))
+        for name in sorted(weights):
+            tensor = weights[name].astype(np.float32)
+            name_bytes = name.encode("utf-8")
+            f.write(struct.pack("<I", len(name_bytes)))
+            f.write(name_bytes)
+            f.write(struct.pack("<I", tensor.ndim))
+            for dim in tensor.shape:
+                f.write(struct.pack("<I", dim))
+            if (name.startswith("decoder.") and name.endswith((".weight", ".weight_v"))
+                    and tensor.ndim >= 2 and tensor.size % Q8_0_BLOCK_SIZE == 0):
+                f.write(struct.pack("B", 3))
+                f.write(quantize_block_q8_0(tensor.reshape(-1, Q8_0_BLOCK_SIZE)))
+                decoder_blocks += 1
+            else:
+                f.write(struct.pack("B", 2))
+                f.write(tensor.astype("<f2").tobytes())
+
+    voices_dir = output_path.parent / "voices"
+    voices_dir.mkdir(exist_ok=True)
+    voices = load_file(str(model_dir / "voices.safetensors"))
+    for name, pack in voices.items():
+        save_file({name: pack}, str(voices_dir / f"{name}.safetensors"))
+    (voices_dir / "index.json").write_text(json.dumps(sorted(voices)) + "\n")
+
+    size = output_path.stat().st_size
+    print(f"{output_path}: {size / 1e6:.1f} MB, {len(weights)} tensors, "
+          f"{decoder_blocks} of them block-quantised; {len(voices)} voices in {voices_dir}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Quantize safetensors model to int8 for WASM")
     parser.add_argument("--model-dir", type=str, required=True,
                         help="Directory containing model.safetensors and config.json")
     parser.add_argument("--output", type=str, default=None,
                         help="Output .kjq file path (default: model_q8.kjq in model dir)")
-    parser.add_argument("--format", choices=["kjq1", "kjq8", "f32"], default="kjq1",
+    parser.add_argument("--format", choices=["kjq1", "kjq8", "f32", "kokoro"], default="kjq1",
                         help="kjq1 keeps one scale per tensor and dequantises on load; "
                              "kjq8 writes BlockQ8_0 and stays quantised in memory; "
-                             "f32 quantises nothing")
+                             "f32 quantises nothing; kokoro writes Kokoro-82M as f16 "
+                             "with an int8 audio decoder, and one file per voice")
     parser.add_argument("--verify", action="store_true",
                         help="Verify quantization accuracy after saving")
     
@@ -394,7 +452,12 @@ if __name__ == "__main__":
     model_dir = Path(args.model_dir)
     output_path = Path(args.output) if args.output else model_dir / "model_q8.kjq"
     
-    quantize_model(model_dir, output_path, args.format)
+    if args.format == "kokoro":
+        quantize_kokoro(model_dir, output_path)
+    else:
+        quantize_model(model_dir, output_path, args.format)
     
-    if args.verify:
+    if args.verify and args.format == "kokoro":
+        print("--verify checks kjq1 and kjq8 encoders; for Kokoro, compare its speech")
+    elif args.verify:
         verify_quantized(model_dir, output_path)

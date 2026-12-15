@@ -156,3 +156,84 @@ async fn tiny_kokoro_gpu_decoder_matches_pytorch() {
         );
     }
 }
+
+/// `model.kjq` is the tiny Kokoro as `quantize_model.py --format kokoro`
+/// writes it: f16, with the decoder's weights block-quantised to int8. It
+/// predicts the same durations as PyTorch, and its audio is 24 dB above the
+/// difference from PyTorch's: what int8 in the decoder costs, and far from the
+/// NaN an alpha quantised to zero gives.
+#[test]
+fn tiny_kokoro_kjq_speaks_as_pytorch_does() {
+    let kjq = std::fs::read(dir().join("model.kjq")).unwrap();
+    let voices = std::fs::read(dir().join("voices.safetensors")).unwrap();
+    let model = KokoroModel::from_bytes("", &kjq, &voices).unwrap();
+    let expected: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir().join("expected.json")).unwrap())
+            .unwrap();
+    let mut checked = 0;
+    for case in expected["cases"].as_array().unwrap() {
+        // tiny_b is a .pt file beside the folder; the voices file has tiny_a.
+        let Ok(voice) = model.voice(case["voice"].as_str().unwrap()) else {
+            continue;
+        };
+        let phonemes = case["phonemes"].as_str().unwrap();
+        let speed = case["speed"].as_f64().unwrap() as f32;
+        let seed = case["seed"].as_u64().unwrap();
+        let out = model
+            .synthesize(phonemes, &voice, speed, Noise::Seed(seed))
+            .unwrap();
+        let durations: Vec<usize> = serde_json::from_value(case["durations"].clone()).unwrap();
+        assert_eq!(out.durations, durations, "{phonemes}");
+        let audio = floats(&case["audio"]);
+        let signal: f32 = audio.iter().map(|v| v * v).sum();
+        let noise: f32 = out
+            .audio
+            .iter()
+            .zip(&audio)
+            .map(|(a, b)| (a - b) * (a - b))
+            .sum();
+        let snr = 10.0 * (signal / noise).log10();
+        assert!(
+            snr > 20.0,
+            "{phonemes}: {snr} dB from PyTorch's audio, 24.1 expected"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 1);
+}
+
+/// A voice added after loading speaks as it would have from the start.
+#[test]
+fn tiny_kokoro_adds_voices_after_loading() {
+    let weights = std::fs::read(dir().join("model.safetensors")).unwrap();
+    let config = std::fs::read_to_string(dir().join("config.json")).unwrap();
+    let voices = std::fs::read(dir().join("voices.safetensors")).unwrap();
+    let mut model = KokoroModel::from_bytes(&config, &weights, &voices).unwrap();
+    assert!(model.voice("copy").is_err());
+
+    // tiny_a's pack again, under another name, as a one-voice file.
+    let st = safetensors::SafeTensors::deserialize(&voices).unwrap();
+    let pack = st.tensor("tiny_a").unwrap();
+    let file = safetensors::serialize(
+        [(
+            "copy",
+            safetensors::tensor::TensorView::new(pack.dtype(), pack.shape().to_vec(), pack.data())
+                .unwrap(),
+        )],
+        &None,
+    )
+    .unwrap();
+    model.add_voices(&file).unwrap();
+
+    assert_eq!(model.voices().collect::<Vec<_>>(), ["copy", "tiny_a"]);
+    let phonemes = "həlˈO wˈɜɹld.";
+    let a = model.voice("tiny_a").unwrap();
+    let b = model.voice("copy").unwrap();
+    let say = |v| {
+        model
+            .synthesize(phonemes, v, 1.0, Noise::Seed(1))
+            .unwrap()
+            .audio
+    };
+    assert_eq!(say(&a), say(&b));
+}

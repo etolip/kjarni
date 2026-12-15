@@ -784,3 +784,34 @@ fn speaker_edits_change_the_audio_and_durations_stay_consistent() {
     let after = speaker.decode_core(&prosody, 7).unwrap();
     assert!(after.len() > before.len() * 3 / 2);
 }
+
+/// Kokoro from a `.kjq` (the tiny one in kjarni-models' testdata), with a
+/// voice added after loading, as the speech demo does it.
+#[test]
+fn speaker_loads_a_kjq_and_adds_voices() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../kjarni-models/src/models/kokoro/testdata");
+    let read = |f: &str| std::fs::read(dir.join(f)).unwrap();
+    let voices = read("voices.safetensors");
+    let mut speaker =
+        kjarni_wasm::WasmSpeaker::load_core("", &read("model.kjq"), &voices).expect("load .kjq");
+    assert_eq!(speaker.voices(), ["tiny_a"]);
+
+    let st = safetensors::SafeTensors::deserialize(&voices).unwrap();
+    let pack = st.tensor("tiny_a").unwrap();
+    let view =
+        safetensors::tensor::TensorView::new(pack.dtype(), pack.shape().to_vec(), pack.data())
+            .unwrap();
+    let file = safetensors::serialize([("tiny_c", view)], None).unwrap();
+    speaker.add_voices_core(&file).unwrap();
+    assert_eq!(speaker.voices(), ["tiny_a", "tiny_c"]);
+
+    let a = speaker
+        .speak_phonemes_core("həlˈO wˈɜɹld.", "tiny_a", 1.0, 3)
+        .unwrap();
+    let c = speaker
+        .speak_phonemes_core("həlˈO wˈɜɹld.", "tiny_c", 1.0, 3)
+        .unwrap();
+    assert!(!a.is_empty() && a.iter().all(|x| x.is_finite()));
+    assert_eq!(a, c);
+}

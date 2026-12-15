@@ -1029,10 +1029,26 @@ jobs:
           RUSTFLAGS='-C target-feature=+simd128' \
             wasm-pack build --release --target web -- --no-default-features --locked
 
+      # The same engine with WebGPU: Kokoro's decoder and the encoders run on
+      # the GPU where the browser has one (WasmSpeaker.useGpu). It pulls wgpu
+      # in, so it ships beside the CPU build rather than replacing it; npm
+      # keeps the CPU build.
+      - name: Build WASM with WebGPU
+        run: |
+          cd crates/kjarni-wasm
+          RUSTFLAGS='-C target-feature=+simd128' \
+            wasm-pack build --release --target web --out-dir pkg-gpu -- \
+            --no-default-features --features wasm-gpu --locked
+
       - uses: actions/upload-artifact@v7
         with:
           name: kjarni-wasm
           path: crates/kjarni-wasm/pkg/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kjarni-wasm-gpu
+          path: crates/kjarni-wasm/pkg-gpu/
 
   # ─── Release ────────────────────────────────────────────────────
   release:
@@ -1110,6 +1126,8 @@ jobs:
           (cd kjarni-aarch64-windows && zip -qr ../kjarni-aarch64-windows.zip .)
           tar -czf kjarni-wasm.tar.gz \
             -C kjarni-wasm .
+          tar -czf kjarni-wasm-gpu.tar.gz \
+            -C kjarni-wasm-gpu .
           sha256sum kjarni-*.tar.gz kjarni-*.zip > SHA256SUMS
 
       # The Go module and the NuGet and PyPI packages ship these prebuilt
@@ -1144,6 +1162,7 @@ jobs:
             artifacts/kjarni-x86_64-windows.zip
             artifacts/kjarni-aarch64-windows.zip
             artifacts/kjarni-wasm.tar.gz
+            artifacts/kjarni-wasm-gpu.tar.gz
             artifacts/kjarni-reference/kjarni-reference.tar.gz
             artifacts/SHA256SUMS
 
