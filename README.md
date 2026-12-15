@@ -140,7 +140,7 @@ let triage = kjarni::Classifier::builder("minilm-zeroshot")
 println!("{}", triage.classify("I was charged twice this month").await?.label); // billing
 ```
 
-In the browser, [kjarni-wasm](https://www.npmjs.com/package/kjarni-wasm) loads model files you serve and runs them in a Web Worker.
+In the browser, `kjarni-wasm` loads model files you serve and runs them in a Web Worker: [its guide](crates/kjarni-wasm/ts/README.md), and [`quickstart.html`](crates/kjarni-wasm/examples/quickstart.html), which runs with nothing installed.
 </details>
 
 | Language | Install |
@@ -149,11 +149,13 @@ In the browser, [kjarni-wasm](https://www.npmjs.com/package/kjarni-wasm) loads m
 | C# / .NET | `dotnet add package Kjarni` |
 | Go | `go get github.com/kjarni-ai/kjarni-go@latest` |
 | Rust | `cargo add kjarni` |
-| C / C++ | header and library from [Releases](https://github.com/kjarni-ai/kjarni/releases) |
+| C / C++ | header and library from [Releases](https://github.com/kjarni-ai/kjarni/releases); [C++ guide](crates/kjarni-ffi/examples/cpp/README.md) |
 | Browser | `npm i kjarni-wasm` |
 | CLI | `install.sh` above, or [Releases](https://github.com/kjarni-ai/kjarni/releases) |
 
 More on each: [kjarni.ai/docs/languages](https://kjarni.ai/docs/languages/).
+
+Runs on Linux (x64 and ARM64), Windows x64 and macOS ARM64; Linux needs only glibc 2.17 ([platforms](https://kjarni.ai/docs/hardware/#platforms)). Release libraries are built by CI from the tagged commit, with `SHA256SUMS` and signed provenance you can check with `gh attestation verify` ([how](https://kjarni.ai/docs/faq/#can-i-trust-the-prebuilt-libraries)). Kjarni collects no telemetry.
 
 ## What it can do
 
@@ -175,11 +177,11 @@ Every native binding goes through the same C ABI, so the same input gives the sa
 | **Chat and generation**, streaming, tool calls, JSON schema | Llama 3.x, Qwen 2.5, Qwen 3.5, Mistral, Phi-3.5, DeepSeek-R1 distill, GGUF Q4_K/Q6_K/Q8_0 | ✓ | ✓ |
 | **Image search by description** | CLIP | ✓ | |
 
-Models are named (`whisper-small`, `kokoro-82m`, `bge-m3`) and download on first use. Any Hugging Face folder in a supported architecture loads with `--model-path`. The full list: `kjarni model list`, or [kjarni.ai/docs/models](https://kjarni.ai/docs/models/).
+Models are named (`whisper-small`, `kokoro-82m`, `bge-m3`) and download on first use. Any Hugging Face folder in a supported architecture loads with `--model-path`. The full list, with each original Hugging Face model: `kjarni model list`, or [kjarni.ai/docs/models](https://kjarni.ai/docs/models/).
 
-**As a server.** `kjarni serve` speaks OpenAI's API (chat, completions, embeddings, audio transcriptions and speech) plus rerank, classify, translate, summarize, entity and diarization endpoints, so OpenAI's client libraries work by changing the base URL. [Endpoints →](https://kjarni.ai/docs/server/)
+**As a server.** `kjarni serve` speaks OpenAI's API (chat, completions, embeddings, audio transcriptions and speech) plus rerank, classify, translate, summarize, entity and diarization endpoints, so OpenAI's client libraries work by changing the base URL. It listens on 127.0.0.1 only; `--host 0.0.0.0 --api-key KEY` opens it to other machines. [Endpoints →](https://kjarni.ai/docs/server/)
 
-**For AI agents.** `kjarni mcp` gives Claude Code, Cursor and other MCP clients local tools: search a folder (documents, PDFs, code, recordings), find photos by description, transcribe, summarize, classify and rerank. Nothing leaves the machine. [MCP setup →](https://kjarni.ai/docs/mcp/)
+**For AI agents.** `kjarni mcp` gives Claude Code, Cursor and other MCP clients local tools: search a folder (documents, PDFs, code, recordings), find photos by description, transcribe, summarize, classify and rerank. Nothing leaves the machine. `claude mcp add kjarni -- kjarni mcp` adds it to Claude Code; [other clients →](https://kjarni.ai/docs/mcp/)
 
 ## Same output as PyTorch
 
