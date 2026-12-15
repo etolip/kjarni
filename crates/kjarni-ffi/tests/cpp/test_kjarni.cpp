@@ -932,7 +932,7 @@ void test_pronouncer() {
     auto all = p->pronounce(words, "<ice>");
     ok(all.has_value() && all->size() == 2, "a batch gives one pronunciation per word");
     if (all && all->size() == 2) {
-        ok((*all)[0] == "θjouðvɛːɣʏrt" && (*all)[1] == "reiːcaviːcɪ", "in order, as each word alone");
+        ok((*all)[0] == "θjouðvɛːɣʏr" && (*all)[1] == "reiːcaviːk", "in order, as each word alone");
     }
 
     auto none = p->pronounce(std::vector<std::string>{}, "ice");

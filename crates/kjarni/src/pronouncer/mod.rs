@@ -15,7 +15,7 @@
 //!
 //! // Reusable instance
 //! let p = Pronouncer::new("byt5-g2p").await?;
-//! let ipa = p.pronounce("þjóðvegur", "ice").await?; // "θjouðvɛːɣʏrt"
+//! let ipa = p.pronounce("þjóðvegur", "ice").await?; // "θjouðvɛːɣʏr"
 //! let all = p.pronounce_batch(&["tomato", "library"], "eng-us").await?;
 //! ```
 

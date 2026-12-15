@@ -194,13 +194,15 @@ impl Seq2SeqGenerator {
         let architecture = source.architecture();
         info!("Loading {architecture} model '{model_name}' on {device:?}...");
 
-        let model: Box<dyn EncoderDecoderLanguageModel> =
+        let mut model: Box<dyn EncoderDecoderLanguageModel> =
             Self::load_model(&source, &cache_dir, device, context.clone(), load_config)
                 .await
                 .map_err(|e| Seq2SeqError::LoadFailed {
                     model: model_name.clone(),
                     source: e,
                 })?;
+
+        model.set_end_token_on_input(builder.end_token_on_input);
 
         // Create the encoder-decoder generator (takes ownership of model)
         let encoder_decoder = Arc::new(EncoderDecoderGenerator::new(model).map_err(|e| {

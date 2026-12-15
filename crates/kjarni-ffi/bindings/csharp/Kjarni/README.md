@@ -177,7 +177,7 @@ gives, and `Start` and `End` index the .NET string.
 using var pronouncer = new Pronouncer();  // byt5-g2p, CharsiuG2P's model for about 100 languages
 Console.WriteLine(pronouncer.Pronounce("barbecued", "eng-us"));   // ˈbɑɹbɪkˌjud
 var ipa = pronouncer.PronounceBatch(new[] { "þjóðvegur", "Reykjavík" }, "ice");
-// θjouðvɛːɣʏrt, reiːcaviːcɪ
+// θjouðvɛːɣʏr, reiːcaviːk
 ```
 
 The language is a CharsiuG2P code, such as `eng-us`, `eng-uk`, `ice`, `ger`, `fra` or `spa`.

@@ -94,7 +94,7 @@ namespace Kjarni.Tests
         {
             Heavy.SkipIfSet();
             Assert.Equal(
-                new[] { "θjouðvɛːɣʏrt", "reiːcaviːcɪ" },
+                new[] { "θjouðvɛːɣʏr", "reiːcaviːk" },
                 _pronouncer.PronounceBatch(new[] { "þjóðvegur", "Reykjavík" }, "<ice>"));
             Assert.Empty(_pronouncer.PronounceBatch(Array.Empty<string>(), "ice"));
         }

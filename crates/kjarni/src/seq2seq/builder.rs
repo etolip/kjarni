@@ -31,6 +31,9 @@ pub struct Seq2SeqGeneratorBuilder {
     // Behavior
     pub(crate) quiet: bool,
     pub(crate) allow_warnings: bool,
+    /// Whether the input ends with the end-of-text token. Off for models
+    /// trained without it, such as CharsiuG2P.
+    pub(crate) end_token_on_input: bool,
 }
 
 impl Seq2SeqGeneratorBuilder {
@@ -47,6 +50,7 @@ impl Seq2SeqGeneratorBuilder {
             overrides: Seq2SeqOverrides::default(),
             quiet: false,
             allow_warnings: false,
+            end_token_on_input: true,
         }
     }
 

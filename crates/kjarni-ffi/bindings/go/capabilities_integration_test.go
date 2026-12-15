@@ -576,7 +576,7 @@ func TestPronouncer(t *testing.T) {
 		t.Errorf("Pronounce = %q, %v", out, err)
 	}
 	all, err := p.PronounceBatch([]string{"þjóðvegur", "Reykjavík"}, "<ice>")
-	if err != nil || len(all) != 2 || all[0] != "θjouðvɛːɣʏrt" || all[1] != "reiːcaviːcɪ" {
+	if err != nil || len(all) != 2 || all[0] != "θjouðvɛːɣʏr" || all[1] != "reiːcaviːk" {
 		t.Errorf("PronounceBatch = %q, %v", all, err)
 	}
 	if none, err := p.PronounceBatch(nil, "ice"); err != nil || len(none) != 0 {

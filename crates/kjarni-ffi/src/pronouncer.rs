@@ -406,7 +406,7 @@ mod tests {
                 &mut arr,
             );
             assert_eq!(code, KjarniErrorCode::Ok);
-            assert_eq!(take_strings(arr), ["θjouðvɛːɣʏrt", "reiːcaviːcɪ"]);
+            assert_eq!(take_strings(arr), ["θjouðvɛːɣʏr", "reiːcaviːk"]);
 
             let mut empty = KjarniStringArray {
                 strings: ptr::null_mut(),
