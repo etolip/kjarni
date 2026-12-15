@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797325043044,
+  "lastUpdate": 1797331473291,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10032,6 +10032,66 @@ window.BENCHMARK_DATA = {
             "value": 38.35,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "80e6e817c94f86b4fc2612131ad52673344cb20b",
+          "message": "byt5-g2p: prompt without </s>, as its authors do (#467)\n\nCharsiuG2P's authors tokenize the prompt with add_special_tokens=False.\nKjarni ended it with </s>, and the model then often added or changed a\nsound at the end (tomato: ˈtɑməˌtɔ, now toʊˈmɑtoʊ). The Pronouncer and\nKokoro's fallback now leave it out; other T5 models keep it.",
+          "timestamp": "2026-12-15T10:18:15Z",
+          "tree_id": "579ce04b1cd146b653d5a569b77ba063d02d1cec",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/80e6e817c94f86b4fc2612131ad52673344cb20b"
+        },
+        "date": 1797331472797,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 693.06,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6973P-C; vs previous commit: 1.015"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 27.75,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6973P-C; vs previous commit: 1.001"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 430.49,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.994"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 27.95,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.988"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 475.05,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.64,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.977"
           }
         ]
       }
