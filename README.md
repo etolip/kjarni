@@ -535,6 +535,7 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Instruction / seq2seq | `flan-t5-base` | `google/flan-t5-base` | 250 MB |
 | Instruction / seq2seq | `flan-t5-large` | `google/flan-t5-large` | 780 MB |
 | Grapheme-to-phoneme (word to IPA, about 100 languages); `kjarni pronounce --lang eng-us barbecued` | `byt5-g2p` | `kjarni-ai/g2p_multilingual_byT5_small_100` | 1.2 GB |
+| Grapheme-to-phoneme, small enough for a web page; `kjarni pronounce -m byt5-g2p-tiny --lang eng-us barbecued` | `byt5-g2p-tiny` | `kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100` | 29 MB |
 | Text-to-speech (American and British English); `kjarni speak "Hello from Kjarni." -o hello.wav` | `kokoro-82m` | `kjarni-ai/Kokoro-82M` | 330 MB |
 
 \* Downloaded from a safetensors conversion mirrored under [`olafuraron`](https://huggingface.co/olafuraron) or [`kjarni-ai`](https://huggingface.co/kjarni-ai); the upstream model and its license are unchanged.

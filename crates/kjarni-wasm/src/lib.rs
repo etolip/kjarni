@@ -849,6 +849,9 @@ impl WasmTranscriber {
 pub struct WasmSpeaker {
     model: kjarni_models::models::kokoro::KokoroModel,
     g2p: Option<kjarni_models::tts::g2p::EnglishG2p>,
+    /// byt5-g2p for the words the dictionaries lack, once
+    /// [`WasmSpeaker::load_fallback`] has it.
+    fallback: Option<kjarni_models::tts::g2p::byt5::Byt5Fallback>,
     /// The decoder on WebGPU, once [`WasmSpeaker::use_gpu`] has found an
     /// adapter.
     #[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
@@ -978,10 +981,34 @@ impl WasmSpeaker {
     /// Loads misaki's English dictionaries (`lexicon_en.json`) so
     /// [`Self::phonemize`] and [`Self::speak`] can read text. `british` picks
     /// the accent; use it with `b…` voices. A word the dictionaries lack is
-    /// left out.
+    /// left out, unless [`Self::load_fallback`] has given byt5-g2p.
     #[wasm_bindgen]
     pub fn load_lexicon(&mut self, lexicon_json: &str, british: bool) -> Result<(), JsValue> {
         self.load_lexicon_core(lexicon_json, british)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// The words in `text` the dictionaries lack, in the order they appear,
+    /// each once: what [`Self::load_fallback`] would read. Empty when the
+    /// dictionaries have every word, and a page need not download byt5-g2p.
+    #[wasm_bindgen(js_name = missingWords)]
+    pub fn missing_words(&self, text: &str) -> Result<Vec<String>, JsValue> {
+        self.missing_words_core(text)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Loads byt5-g2p (`model.safetensors`, `config.json` and
+    /// `tokenizer_config.json`) so words the dictionaries lack are read, not
+    /// left out. kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100 is 29 MB;
+    /// the larger byt5-g2p the native build uses works too.
+    #[wasm_bindgen(js_name = loadFallback)]
+    pub fn load_fallback(
+        &mut self,
+        weights: &[u8],
+        config_json: &str,
+        tokenizer_config_json: &str,
+    ) -> Result<(), JsValue> {
+        self.load_fallback_core(weights, config_json, tokenizer_config_json)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -1096,6 +1123,7 @@ impl WasmSpeaker {
         Ok(WasmSpeaker {
             model,
             g2p: None,
+            fallback: None,
             #[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
             gpu: Default::default(),
         })
@@ -1108,15 +1136,64 @@ impl WasmSpeaker {
             british,
             None,
         )?);
+        if let Some(fallback) = &mut self.fallback {
+            fallback.set_british(british);
+        }
         klog!("WasmSpeaker::load_lexicon: {:.1}ms", now_ms() - t0);
         Ok(())
     }
 
-    pub fn phonemize_core(&self, text: &str) -> anyhow::Result<String> {
+    fn lexicon(&self) -> anyhow::Result<&kjarni_models::tts::g2p::EnglishG2p> {
         self.g2p
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("no lexicon: call load_lexicon first"))?
-            .phonemize(text)
+            .ok_or_else(|| anyhow::anyhow!("no lexicon: call load_lexicon first"))
+    }
+
+    pub fn phonemize_core(&self, text: &str) -> anyhow::Result<String> {
+        let fallback = self
+            .fallback
+            .as_ref()
+            .map(|f| f as &dyn kjarni_models::tts::g2p::Fallback);
+        self.lexicon()?.phonemize_with(text, fallback)
+    }
+
+    pub fn missing_words_core(&self, text: &str) -> anyhow::Result<Vec<String>> {
+        /// Notes the words it is asked for and reads none.
+        #[derive(Default)]
+        struct Missing(std::sync::Mutex<Vec<String>>);
+        impl kjarni_models::tts::g2p::Fallback for Missing {
+            fn phonemes(&self, word: &str) -> anyhow::Result<Option<String>> {
+                let mut words = self.0.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+                if !words.iter().any(|w| w == word) {
+                    words.push(word.to_string());
+                }
+                Ok(None)
+            }
+        }
+        let missing = Missing::default();
+        self.lexicon()?.phonemize_with(text, Some(&missing))?;
+        let mut words = missing.0.into_inner().unwrap_or_default();
+        // The G2P reads a sentence from its end.
+        words.reverse();
+        Ok(words)
+    }
+
+    pub fn load_fallback_core(
+        &mut self,
+        weights: &[u8],
+        config_json: &str,
+        tokenizer_config_json: &str,
+    ) -> anyhow::Result<()> {
+        let t0 = now_ms();
+        let british = self.g2p.as_ref().is_some_and(|g| g.british());
+        self.fallback = Some(kjarni_models::tts::g2p::byt5::Byt5Fallback::from_bytes(
+            weights,
+            config_json,
+            tokenizer_config_json,
+            british,
+        )?);
+        klog!("WasmSpeaker::load_fallback: {:.1}ms", now_ms() - t0);
+        Ok(())
     }
 
     pub fn predict_core(

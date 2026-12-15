@@ -112,6 +112,7 @@ MODELS = {
     "flan-t5-base": ("kjarni-ai/flan-t5-base", "text2text"),
     "flan-t5-large": ("kjarni-ai/flan-t5-large", "text2text"),
     "byt5-g2p": ("kjarni-ai/g2p_multilingual_byT5_small_100", "text2text"),
+    "byt5-g2p-tiny": ("kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100", "text2text"),
 }
 
 SEQ2SEQ_INPUTS = {

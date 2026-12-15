@@ -8,7 +8,6 @@
 //! read aloud. A word no dictionary has goes to a [`Fallback`], where misaki
 //! asks espeak-ng; [`byt5::Byt5Fallback`] asks byt5-g2p.
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod byt5;
 pub mod lexicon;
 pub mod normalize;
@@ -362,16 +361,24 @@ impl EnglishG2p {
         self.lexicon.british()
     }
 
-    fn fall_back(&self, word: &str) -> Result<Option<String>> {
-        match &self.fallback {
-            Some(f) => f.phonemes(word),
-            None => Ok(None),
-        }
-    }
-
     /// Kokoro's phonemes for `text`. A word neither the dictionaries nor the
     /// fallback can read is left out.
     pub fn phonemize(&self, text: &str) -> Result<String> {
+        self.phonemize_with(text, self.fallback.as_deref())
+    }
+
+    /// [`Self::phonemize`] with `fallback` for the words the dictionaries
+    /// lack, in place of the one given at construction. With one, a word
+    /// the dictionaries have only in pieces goes to it whole, as the native
+    /// G2P sends it to byt5-g2p; without, its pieces are read. A page can
+    /// pass a fallback that only notes the words it is asked for, to learn
+    /// whether a model for them is worth downloading.
+    pub fn phonemize_with(&self, text: &str, fallback: Option<&dyn Fallback>) -> Result<String> {
+        let fall_back = |word: &str| match fallback {
+            Some(f) => f.phonemes(word),
+            None => Ok(None),
+        };
+        let has_fallback = fallback.is_some();
         let lexicon = &self.lexicon;
         let text = normalize::normalize(text, lexicon.british(), &|w| lexicon.in_gold(w));
         let tokens = tokenize(&text, &|w| lexicon.in_gold(w));
@@ -387,7 +394,7 @@ impl EnglishG2p {
                         w.rating = Some(rating);
                     }
                     if w.phonemes.is_none() {
-                        w.phonemes = self.fall_back(&w.text)?;
+                        w.phonemes = fall_back(&w.text)?;
                     }
                     ctx = token_context(ctx, w.phonemes.as_deref(), w);
                 }
@@ -421,7 +428,7 @@ impl EnglishG2p {
                             if tk.phonemes.is_none() {
                                 if all_junk(&tk.text) {
                                     tk.phonemes = Some(String::new());
-                                } else if self.fallback.is_some() {
+                                } else if has_fallback {
                                     fallback = true;
                                     break;
                                 }
@@ -431,7 +438,7 @@ impl EnglishG2p {
                     }
                     if fallback {
                         let text = merge(w, None).text;
-                        w[0].phonemes = self.fall_back(&text)?;
+                        w[0].phonemes = fall_back(&text)?;
                         for x in &mut w[1..] {
                             x.phonemes = Some(String::new());
                         }

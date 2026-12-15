@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Kokoro in the browser reads words its dictionaries lack.**
+  `WasmSpeaker.missingWords(text)` lists them, and
+  `WasmSpeaker.loadFallback(weights, config, tokenizerConfig)` loads byt5-g2p
+  to read them, so a page downloads it only when a sentence needs it. The
+  new `byt5-g2p-tiny` (CharsiuG2P's 8-layer ByT5, 29 MB) suits a page; in
+  Chromium it reads "Kjarni" `kjˈɑɹni` and "Zyxtronics" `zˌɪkstɹˈɑnɪks`, as
+  natively. It is also in the registry for `kjarni pronounce -m
+  byt5-g2p-tiny`. T5 now builds for wasm on the CPU, and
+  `T5Model::byt5_from_bytes` and `Byt5Fallback::from_bytes` load from
+  bytes. Fixes #465.
 - **byt5-g2p is prompted as its authors prompt it.** `kjarni pronounce`,
   `Pronouncer` and Kokoro's reading of words its dictionaries lack ended the
   prompt with `</s>`, which CharsiuG2P's authors leave out

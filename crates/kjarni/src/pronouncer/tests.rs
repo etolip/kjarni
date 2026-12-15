@@ -87,10 +87,12 @@ mod validation_tests {
     }
 
     #[test]
-    fn byt5_g2p_is_the_registry_pronunciation_model() {
+    fn byt5_g2p_models_are_the_registry_pronunciation_models() {
         assert!(validate_for_pronunciation(ModelType::ByT5G2p).is_ok());
+        assert!(validate_for_pronunciation(ModelType::ByT5G2pTiny).is_ok());
         assert!(is_pronunciation_model("byt5-g2p").is_ok());
-        assert_eq!(available_models(), ["byt5-g2p"]);
+        assert!(is_pronunciation_model("byt5-g2p-tiny").is_ok());
+        assert_eq!(available_models(), ["byt5-g2p", "byt5-g2p-tiny"]);
     }
 
     #[test]

@@ -1,0 +1,104 @@
+{
+"model": "byt5-g2p-tiny",
+"task": "text2text",
+"repo": "kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100",
+"commit": "0a8f1c9bdabe0f8be66e4cbfdcd031352f022fc2",
+"weights_sha256": "528ee5c16ade15f974caf13d71a513a32dff50b193a074c09f2f28823b2979ee",
+"transformers": "4.57.3",
+"torch": "2.15.0+cpu",
+"generation_config": {
+"pad_token_id": 0,
+"eos_token_id": 1,
+"decoder_start_token_id": 0,
+"_from_model_config": true,
+"transformers_version": "4.57.3"
+},
+"settings": {
+"num_beams": 1,
+"max_length": 20,
+"min_length": 0,
+"no_repeat_ngram_size": 0,
+"length_penalty": 1.0,
+"early_stopping": false,
+"repetition_penalty": 1.0
+},
+"texts": [
+{
+"text": "<eng-us>: barbecued",
+"ids": [
+63,
+104,
+113,
+106,
+48,
+120,
+118,
+65,
+61,
+35,
+101,
+100,
+117,
+101,
+104,
+102,
+120,
+104,
+103,
+1
+],
+"default": "ˈbɑɹbəkjud",
+"greedy": "ˈbɑɹbəkjud"
+},
+{
+"text": "<eng-us>: library",
+"ids": [
+63,
+104,
+113,
+106,
+48,
+120,
+118,
+65,
+61,
+35,
+111,
+108,
+101,
+117,
+100,
+117,
+124,
+1
+],
+"default": "ˈɫɪbɹɝˌi",
+"greedy": "ˈɫɪbɹɝˌi"
+},
+{
+"text": "<ice>: Reykjavík",
+"ids": [
+63,
+108,
+102,
+104,
+65,
+61,
+35,
+85,
+104,
+124,
+110,
+109,
+100,
+121,
+198,
+176,
+110,
+1
+],
+"default": "reiːcaviːkiː",
+"greedy": "reiːcaviːkiː"
+}
+]
+}
