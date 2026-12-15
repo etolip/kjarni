@@ -72,11 +72,11 @@
     // Words the dictionary lacks, read by byt5-g2p-tiny, when the runner has
     // the real dictionary and model to serve.
     let fallback = null;
-    const lexicon = await fetch("/lexicon/lexicon_en.json");
-    const g2p = await Promise.all(
-      ["model.safetensors", "config.json", "tokenizer_config.json"].map((f) => fetch(`/g2p/${f}`)),
-    );
-    if (lexicon.ok && g2p.every((r) => r.ok)) {
+    if (new URLSearchParams(location.search).has("fallback")) {
+      const lexicon = await fetch("/lexicon/lexicon_en.json");
+      const g2p = await Promise.all(
+        ["model.safetensors", "config.json", "tokenizer_config.json"].map((f) => fetch(`/g2p/${f}`)),
+      );
       speaker.load_lexicon(await lexicon.text(), false);
       const text = "I asked Kjarni about Zyxtronics.";
       const missing = speaker.missingWords(text);

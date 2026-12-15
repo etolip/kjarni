@@ -2,6 +2,9 @@
 
 ## 0.9.2
 
+- **`kjarni speak --voice` has no short form.** `-v` belonged to both
+  `--voice` and the global `--verbose`; it is `--verbose` again.
+
 - **A shorter README.** Five steps from install to your own code
   (transcription with speakers, speech, photo search, zero-shot labels and
   JSON-schema chat), each run on this release, then what it can do, how it

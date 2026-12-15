@@ -362,7 +362,7 @@ pub enum Commands {
 
         /// Voice: af_heart, bm_george and the rest of --list-voices; several
         /// separated by commas are mixed
-        #[arg(short, long, default_value = "af_heart")]
+        #[arg(long, default_value = "af_heart")]
         voice: String,
 
         /// Speed: above 1 is faster
@@ -1434,6 +1434,21 @@ pub fn verbosity_to_log_level(verbose: u8) -> &'static str {
 mod tests {
     use super::*;
     use clap::Parser;
+
+    /// Every command's arguments are consistent: no short flag used twice,
+    /// such as a command's own `-v` against the global `--verbose`. Clap
+    /// checks this only in debug builds and only for the command being run.
+    #[test]
+    fn every_command_parses() {
+        use clap::CommandFactory;
+        // Building the whole command tree needs more than a test thread's stack.
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| Cli::command().debug_assert())
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     /// Every model name hardcoded outside the registry must actually resolve.
     ///
