@@ -13,6 +13,7 @@
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -27,6 +28,10 @@ const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata"
 const cache = join(process.env.HOME ?? "", ".cache/kjarni");
 const lexiconDir = process.env.KJARNI_KOKORO_DIR ?? join(cache, "kjarni-ai_Kokoro-82M");
 const g2pDir = process.env.KJARNI_G2P_DIR ?? join(cache, "kjarni-ai_g2p_multilingual_byT5_tiny_8_layers_100");
+// The page only asks for these when they are all here: a 404 is a console
+// error, and the page must load without any.
+const haveFallback = existsSync(join(lexiconDir, "lexicon_en.json")) &&
+  ["model.safetensors", "config.json", "tokenizer_config.json"].every((f) => existsSync(join(g2pDir, f)));
 
 if (!modelDir) {
   console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
@@ -85,7 +90,7 @@ page.on("pageerror", (e) => pageErrors.push(e.message));
 page.on("console", (m) => m.type() === "error" && pageErrors.push(m.text()));
 
 try {
-  await page.goto(`http://127.0.0.1:${port}/harness.html`);
+  await page.goto(`http://127.0.0.1:${port}/harness.html${haveFallback ? "?fallback" : ""}`);
   const result = await page.evaluate(() => window.__run());
 
   check(pageErrors.length === 0, "page loads without errors", pageErrors.join("; "));
