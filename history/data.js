@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797340131233,
+  "lastUpdate": 1797341937536,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10272,6 +10272,66 @@ window.BENCHMARK_DATA = {
             "value": 27.03,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.021"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b08415ba45a8464542737648098cc36cc5c2e56a",
+          "message": "Release 0.9.2 (#471)\n\n* Release 0.9.2\n\nA shorter README, with every example run on this release, and kjarni serve's help names speaker diarization.\n\n* README: platforms, trusting the binaries, MCP and server in a line each\n\nThe detail is on kjarni.ai: the models page with every original model, platforms with glibc 2.17, and the FAQ on attested release binaries. The browser and C++ rows link their guides. CONTRIBUTING gets the crate layout and the Rust version.",
+          "timestamp": "2026-12-15T13:11:52Z",
+          "tree_id": "6bd057f82a7f92f21e2e758a57d499a80dbb6e4b",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/b08415ba45a8464542737648098cc36cc5c2e56a"
+        },
+        "date": 1797341936700,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 569.38,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.003"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 32.95,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.000"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 833.25,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 0.915"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 42.39,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 0.828"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 591.06,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.000"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 24.18,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.000"
           }
         ]
       }
