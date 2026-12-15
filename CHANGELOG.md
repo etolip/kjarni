@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.9.2
+
+- **A shorter README.** Five steps from install to your own code
+  (transcription with speakers, speech, photo search, zero-shot labels and
+  JSON-schema chat), each run on this release, then what it can do, how it
+  is checked against PyTorch, and the engine. The longer guides are on
+  kjarni.ai/docs.
 
 - **Say a word the way you want it said.** Text to speech reads misaki's
   markup where a word is used: `[Kokoro](/kˈOkəɹO/)` for its phonemes,

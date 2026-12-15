@@ -469,7 +469,8 @@ pub enum Commands {
 
     /// Serve Kjarni over HTTP with an OpenAI-compatible API: chat, completions,
     /// embeddings, speech-to-text and speech synthesis, plus reranking,
-    /// classification, translation, summarization and entity recognition.
+    /// classification, translation, summarization, entity recognition and
+    /// speaker diarization.
     ///
     /// Any OpenAI client works by pointing its base URL at
     /// http://127.0.0.1:8080/v1. A request picks a model by its Kjarni name,
