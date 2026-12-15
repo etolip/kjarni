@@ -2,7 +2,7 @@
 "model": "opus-mt-en-es",
 "task": "translation",
 "repo": "kjarni-ai/opus-mt-en-es",
-"commit": "83284c6ace3b001d9e9583fb9b7460000df54044",
+"commit": "86d74ee28b7bf3190252ac774fc6c9c46627145b",
 "weights_sha256": "b3ecbf954573c2fd95d05d3ad4618baf961793db0da07c2add2e8a3a6cd78d0b",
 "transformers": "4.57.3",
 "torch": "2.9.1+cu128",
@@ -78,6 +78,50 @@
 ],
 "default": "Kjarni ejecuta modelos de idiomas en su propio ordenador.",
 "greedy": "Kjarni ejecuta modelos de idiomas en su propio ordenador."
+},
+{
+"text": "The meeting is moved to Thursday at ten.",
+"ids": [
+42,
+554,
+31,
+6119,
+13,
+7516,
+73,
+2972,
+3,
+0
+],
+"default": "La reunión se traslada al jueves a las diez.",
+"greedy": "La reunión se traslada al jueves a las diez."
+},
+{
+"text": "Äpfel and naïve café prices in the montaña rose 10%.",
+"ids": [
+25,
+46944,
+733,
+40200,
+10,
+4564,
+17268,
+243,
+5465,
+2072,
+16,
+5,
+8639,
+547,
+2047,
+75,
+8274,
+7231,
+3,
+0
+],
+"default": "Los precios del café Äpfel y ingenua en la montaña aumentaron un 10%.",
+"greedy": "Los precios de los cafés Äpfel y naïve en la montaña aumentaron un 10%."
 }
 ]
 }

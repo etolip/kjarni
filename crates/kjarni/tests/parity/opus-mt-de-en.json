@@ -2,7 +2,7 @@
 "model": "opus-mt-de-en",
 "task": "translation",
 "repo": "kjarni-ai/opus-mt-de-en",
-"commit": "9752c8c07ff79ecc2fb8a15c2c19b1ea32c056dc",
+"commit": "17b88ce4a5b2c01cd070aad25746aaa71e105d2f",
 "weights_sha256": "5b1a66c79f6e871eb01b8818819e29bbdb6a25139af210b97b6efbf862493b4d",
 "transformers": "4.57.3",
 "torch": "2.9.1+cu128",
@@ -74,6 +74,28 @@
 ],
 "default": "I read a good book yesterday.",
 "greedy": "I read a good book yesterday."
+},
+{
+"text": "Das Meeting ist this weekend in the mountains.",
+"ids": [
+103,
+6857,
+29,
+60,
+95,
+1340,
+1125,
+5,
+4,
+17,
+18293,
+111,
+3176,
+3,
+0
+],
+"default": "The meeting is this weekend in the mountains.",
+"greedy": "The meeting is this weekend in the mountains."
 }
 ]
 }

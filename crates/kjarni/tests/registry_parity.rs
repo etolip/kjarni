@@ -15,11 +15,10 @@
 //! - zero-shot: each label's score, single- and multi-label, within 1e-4;
 //! - NER: each entity's label, text and span exactly and its score within
 //!   1e-4, with `simple`, `first` and `max` aggregation;
-//! - seq2seq: the output text exactly, with the model's generation settings and
-//!   greedy. Summarizers and translators use Kjarni's defaults, which are
-//!   transformers'; the text-to-text models are given transformers' settings,
-//!   since Kjarni's defaults for them differ, and the test notes where that
-//!   changes the output.
+//! - seq2seq: the output text exactly, with each side's default settings and
+//!   greedy. Summarizers and translators use the task's settings, as
+//!   transformers' pipelines do; text-to-text generation uses the model's
+//!   `generation_config.json`, as `generate()` does.
 //!
 //! Embeddings are compared normalised, as Kjarni returns them by default, and
 //! the pooled vector unnormalised; the test notes models whose
@@ -312,7 +311,6 @@ async fn generate(
     task: &str,
     text: &str,
     greedy: bool,
-    settings: Option<&Value>,
     dev: Dev,
 ) -> Result<String, String> {
     let err = |e: &dyn std::fmt::Display| format!("{e}");
@@ -341,18 +339,6 @@ async fn generate(
         _ => {
             let mut b = Seq2SeqGenerator::builder(name).quiet();
             b = if dev == Dev::Gpu { b.gpu() } else { b.cpu() };
-            if let Some(s) = settings {
-                let n = |k: &str| s[k].as_u64().unwrap() as usize;
-                let f = |k: &str| s[k].as_f64().unwrap() as f32;
-                b = b
-                    .num_beams(n("num_beams"))
-                    .max_length(n("max_length"))
-                    .min_length(n("min_length"))
-                    .no_repeat_ngram_size(n("no_repeat_ngram_size"))
-                    .length_penalty(f("length_penalty"))
-                    .early_stopping(s["early_stopping"].as_bool().unwrap())
-                    .repetition_penalty(f("repetition_penalty"));
-            }
             if greedy {
                 b = b.greedy();
             }
@@ -362,28 +348,20 @@ async fn generate(
     }
 }
 
-/// Summarizers and translators run with their own defaults, which match
-/// transformers'. The text-to-text models' defaults differ from transformers'
-/// (greedy up to 20 tokens there), so they get transformers' settings, and
-/// a difference under Kjarni's own defaults is a note.
+/// Each text with the default settings and greedy. With no settings given,
+/// a text-to-text model must do what `generate()` does with the model's
+/// `generation_config.json`: for flan-t5 and ByT5 that is greedy, up to 20
+/// tokens.
 async fn seq2seq(name: &str, r: &Value, dev: Dev, report: &mut Report) {
     let task = r["task"].as_str().unwrap();
-    let settings = (task == "text2text").then(|| &r["settings"]);
+    if task == "translation" {
+        translation_ids(name, r, report).await;
+    }
     for case in r["texts"].as_array().unwrap() {
         let text = case["text"].as_str().unwrap();
-        if settings.is_some() {
-            let want = case["default"].as_str().unwrap();
-            let got = generate(name, task, text, false, None, dev).await;
-            if got.as_deref().map(str::trim) != Ok(want.trim()) {
-                report.note(format!(
-                    "with Kjarni's own defaults, {:?} gives {got:?}; transformers' defaults give {want:?}",
-                    short(text)
-                ));
-            }
-        }
         for (greedy, mode) in [(false, "default"), (true, "greedy")] {
             let want = case[mode].as_str().unwrap();
-            match generate(name, task, text, greedy, settings, dev).await {
+            match generate(name, task, text, greedy, dev).await {
                 Ok(got) if got.trim() == want.trim() => {}
                 Ok(got) => report.mismatch(format!(
                     "{mode} on {:?}:\n      kjarni: {got:?}\n      torch:  {want:?}",
@@ -391,6 +369,41 @@ async fn seq2seq(name: &str, r: &Value, dev: Dev, report: &mut Report) {
                 )),
                 Err(e) => report.mismatch(format!("{mode}: {e}")),
             }
+        }
+    }
+}
+
+/// The ids the encoder reads, against `MarianTokenizer`'s. A `tokenizer.json`
+/// that lets the input use pieces only the target language has differs here
+/// on text with a word from the other language, even where the translation
+/// happens to come out the same.
+async fn translation_ids(name: &str, r: &Value, report: &mut Report) {
+    let m = match Translator::builder(name).quiet().cpu().build().await {
+        Ok(m) => m,
+        Err(e) => return report.mismatch(format!("ids: {e}")),
+    };
+    let tokenizer = m.generator().encoder_decoder().model.tokenizer();
+    // Kjarni's "zh" is Mandarin in simplified characters, a tag before the text.
+    let prefix = if name == "opus-mt-en-zh" {
+        ">>cmn_Hans<< "
+    } else {
+        ""
+    };
+    for case in r["texts"].as_array().unwrap() {
+        let text = case["text"].as_str().unwrap();
+        let want: Vec<u32> = case["ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u32)
+            .collect();
+        let got = tokenizer.encode(format!("{prefix}{text}"), true).unwrap();
+        if got.get_ids() != want.as_slice() {
+            report.mismatch(format!(
+                "ids for {:?}:\n      kjarni: {:?}\n      torch:  {want:?}",
+                short(text),
+                got.get_ids()
+            ));
         }
     }
 }

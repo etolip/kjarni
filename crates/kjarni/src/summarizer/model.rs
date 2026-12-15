@@ -96,7 +96,8 @@ impl Summarizer {
             gen_builder.load_config = Some(load_config);
         }
 
-        let generator = gen_builder.build().await?;
+        let mut generator = gen_builder.build().await?;
+        generator.use_task_defaults();
 
         Ok(Self {
             generator,
