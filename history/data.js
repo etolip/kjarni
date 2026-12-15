@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797341937536,
+  "lastUpdate": 1797344636023,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10332,6 +10332,54 @@ window.BENCHMARK_DATA = {
             "value": 24.18,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.000"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bf538964a3f67d5953491549c58f0b5c697e1de8",
+          "message": "Green main: speak's -v and the browser test's 404s (#472)\n\nkjarni speak gave --voice the short flag -v, which the global --verbose already has. Clap only checks that in debug builds, for the command being run, so it surfaced when speak_checks_its_lexicon ran speak in CI. --voice is long-only now, and every_command_parses runs clap's check over every command.\n\nThe browser harness fetched the dictionary and byt5-g2p-tiny to find out whether it had them, and where it did not, as in CI, the 404s were console errors that failed \"page loads without errors\". The runner now checks for the files and asks the page for them only when they are all there.",
+          "timestamp": "2026-12-15T14:01:55Z",
+          "tree_id": "19e109024b0c65612e5c09e8fe11b51a74247744",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/bf538964a3f67d5953491549c58f0b5c697e1de8"
+        },
+        "date": 1797344635065,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 667.79,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6973P-C; vs previous commit: 1.009"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 26.24,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6973P-C; vs previous commit: 0.961"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 561.74,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.993"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 39.01,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.016"
           }
         ]
       }
