@@ -147,6 +147,72 @@ mod kokoro_82m {
             .unwrap()
     }
 
+    /// Kokoro is not in misaki's dictionaries; tomato is, as `təmˈATO`.
+    #[tokio::test]
+    async fn words_are_read_as_the_user_says() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("kjarni-lexicon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("names.txt");
+        std::fs::write(
+            &file,
+            "# names\nKokoro  /kˈOkəɹO/\nNguyen  win\ntomato /təmˈɑtO/\n",
+        )
+        .unwrap();
+        let mut speaker = Speaker::builder(DEFAULT_MODEL)
+            .fallback(false)
+            .offline()
+            .quiet()
+            .lexicon(&file)
+            .pronounce("Kjarni", "/kjˈɑɹni/")
+            .build()
+            .await
+            .unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        let text = "Kokoro's voice reads Kjarni and Nguyen.";
+        assert_eq!(
+            speaker.phonemes(text, None).unwrap(),
+            "kˈOkəɹOz vˈYs ɹˈidz kjˈɑɹni ænd wˈɪn."
+        );
+        let built_in = load().await;
+        assert_eq!(built_in.phonemes("tomato", None).unwrap(), "təmˈATO");
+        assert_eq!(built_in.phonemes("Kokoro", None).unwrap(), "");
+        assert_eq!(speaker.phonemes("tomato", None).unwrap(), "təmˈɑtO");
+        // Added after the first use, and in a British voice too.
+        speaker.pronounce("Kokoro", "/kəkˈɔːɹəʊ/").unwrap();
+        assert_eq!(
+            speaker.phonemes("Kokoro.", Some("bf_emma")).unwrap(),
+            "kəkˈɔːɹəʊ."
+        );
+        // The markup, where a word is used, as misaki 0.9.4 reads it.
+        assert_eq!(
+            speaker
+                .phonemes("I [read](+2) about [Kokoro](/kˈOkəɹO/).", None)
+                .unwrap(),
+            "ˌI ɹˈɛd əbˈWt kˈOkəɹO."
+        );
+
+        for (word, how, says) in [
+            ("Kjarni", "/kjˈɑɹnʏ/", "'ʏ'"),
+            ("New York", "/nu jɔɹk/", "single word"),
+            ("Kjarni", "", "needs /phonemes/"),
+        ] {
+            let err = speaker.pronounce(word, how).unwrap_err();
+            assert!(
+                matches!(&err, SpeakerError::Pronunciation(m) if m.contains(says)),
+                "{err}"
+            );
+        }
+        let err = speaker.phonemes("[Kjarni](/kjˈɑɹnʏ/)", None).unwrap_err();
+        assert!(matches!(err, SpeakerError::Pronunciation(_)), "{err}");
+        let err = speaker.load_lexicon(dir.join("missing.txt")).unwrap_err();
+        assert!(matches!(err, SpeakerError::Pronunciation(_)), "{err}");
+    }
+
     #[tokio::test]
     async fn speaks_english_in_american_and_british_voices() {
         if !available() {

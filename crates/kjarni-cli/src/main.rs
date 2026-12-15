@@ -194,6 +194,7 @@ async fn main() -> Result<()> {
             list_voices,
             seed,
             no_fallback,
+            lexicon,
             gpu,
             quiet,
         } => {
@@ -209,6 +210,7 @@ async fn main() -> Result<()> {
                 list_voices,
                 seed,
                 fallback: !no_fallback,
+                lexicons: &lexicon,
                 gpu,
                 quiet,
             })

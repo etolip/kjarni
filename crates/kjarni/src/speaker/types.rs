@@ -41,6 +41,12 @@ pub enum SpeakerError {
     )]
     NoDictionaries(String),
 
+    /// A pronunciation that cannot be used: phonemes with a symbol Kokoro
+    /// has no sound for, or a dictionary line that is not a word and how to
+    /// read it.
+    #[error("{0}")]
+    Pronunciation(String),
+
     /// Loading, downloading or running the model failed.
     #[error(transparent)]
     Kjarni(#[from] KjarniError),

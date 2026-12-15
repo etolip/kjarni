@@ -1,11 +1,12 @@
 //! Core Speaker implementation.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use kjarni_models::models::kokoro::gpu::GpuDecoder;
 use kjarni_models::models::kokoro::{KokoroModel, Noise, Voice};
 use kjarni_models::tts::g2p::byt5::Byt5Fallback;
+use kjarni_models::tts::g2p::overrides::{self, BadPronunciation, Reading};
 use kjarni_models::tts::g2p::{EnglishG2p, Fallback, lexicon_file};
 use kjarni_transformers::WgpuContext;
 use kjarni_transformers::models::{ModelArchitecture, ModelType};
@@ -51,9 +52,20 @@ pub struct Speaker {
     byt5: Option<PathBuf>,
     american: OnceLock<Arc<EnglishG2p>>,
     british: OnceLock<Arc<EnglishG2p>>,
+    /// Words read as the user says, ahead of the dictionaries.
+    words: Vec<(String, Reading)>,
     voice: String,
     speed: f32,
     seed: u64,
+}
+
+/// A G2P error as [`SpeakerError::Pronunciation`] when a pronunciation
+/// caused it.
+fn pronunciation(e: anyhow::Error) -> SpeakerError {
+    match e.downcast_ref::<BadPronunciation>() {
+        Some(bad) => SpeakerError::Pronunciation(bad.to_string()),
+        None => SpeakerError::Synthesis(e),
+    }
 }
 
 fn check_speed(speed: f32) -> SpeakerResult<f32> {
@@ -146,10 +158,18 @@ impl Speaker {
             byt5,
             american: OnceLock::new(),
             british: OnceLock::new(),
+            words: Vec::new(),
             voice: b.voice,
             speed,
             seed: b.seed,
         };
+        let mut speaker = speaker;
+        for path in &b.lexicons {
+            speaker.load_lexicon(path)?;
+        }
+        for (word, how) in &b.words {
+            speaker.pronounce(word, how)?;
+        }
         // An unknown default voice fails here rather than at the first call.
         speaker
             .model
@@ -232,8 +252,65 @@ impl Speaker {
                 model: Mutex::new(None),
             }) as Box<dyn Fallback>
         });
-        let g2p = Arc::new(EnglishG2p::from_file(lexicon, british, fallback)?);
+        let mut g2p = EnglishG2p::from_file(lexicon, british, fallback)?;
+        g2p.add_words(&self.words).map_err(pronunciation)?;
+        let g2p = Arc::new(g2p);
         Ok(cell.get_or_init(|| g2p).clone())
+    }
+
+    /// Read `word` as `how` says, ahead of the built-in dictionaries:
+    /// `/phonemes/`, such as `/kjˈɑɹni/`, or another spelling, such as
+    /// `kyarnee`, read as that spelling is. It is found as dictionary words
+    /// are, capitalised or not and with endings such as `'s`. Phonemes with
+    /// a symbol Kokoro has no sound for are refused.
+    ///
+    /// Text can also give a pronunciation where a word is used, in misaki's
+    /// markup: `[Kjarni](/kjˈɑɹni/)`, or `[read](+2)` for more stress.
+    pub fn pronounce(&mut self, word: &str, how: &str) -> SpeakerResult<()> {
+        self.add_words(vec![(word.to_string(), Reading::parse(how))])
+    }
+
+    /// [`Self::pronounce`] for each word in a dictionary file: one word per
+    /// line, then `/phonemes/` or another spelling; `#` starts a comment.
+    ///
+    /// ```text
+    /// Kjarni   /kjˈɑɹni/
+    /// Nguyen   win
+    /// ```
+    pub fn load_lexicon(&mut self, path: impl AsRef<Path>) -> SpeakerResult<()> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| SpeakerError::Pronunciation(format!("reading {}: {e}", path.display())))?;
+        let words = overrides::parse_dictionary(&text).map_err(|e| {
+            SpeakerError::Pronunciation(format!("{}: {}", path.display(), pronunciation(e)))
+        })?;
+        self.add_words(words)
+    }
+
+    fn add_words(&mut self, words: Vec<(String, Reading)>) -> SpeakerResult<()> {
+        for (word, reading) in &words {
+            if word.is_empty() || word.contains(char::is_whitespace) {
+                return Err(SpeakerError::Pronunciation(format!(
+                    "\"{word}\" is not one word; a pronunciation is for a single word"
+                )));
+            }
+            match reading {
+                Reading::Phonemes(ps) => {
+                    overrides::check_phonemes(word, ps).map_err(pronunciation)?
+                }
+                Reading::Spelling(s) if s.trim().is_empty() => {
+                    return Err(SpeakerError::Pronunciation(format!(
+                        "\"{word}\" needs /phonemes/ or a spelling to read it as"
+                    )));
+                }
+                Reading::Spelling(_) => {}
+            }
+        }
+        self.words.extend(words);
+        // Built again, with the words, when next needed.
+        self.american.take();
+        self.british.take();
+        Ok(())
     }
 
     pub(super) fn resolve(&self, options: &SpeakOptions) -> SpeakerResult<(String, Voice, f32)> {
@@ -254,7 +331,7 @@ impl Speaker {
         let mut out = Vec::new();
         // Paragraphs one at a time; within one, the G2P sees whole sentences.
         for paragraph in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            let ps = g2p.phonemize(paragraph)?;
+            let ps = g2p.phonemize(paragraph).map_err(pronunciation)?;
             if !ps.trim().is_empty() {
                 out.push(ps.trim().to_string());
             }

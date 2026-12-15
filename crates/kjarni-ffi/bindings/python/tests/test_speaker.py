@@ -65,6 +65,21 @@ class TinySpeakerTest(unittest.TestCase):
                 call()
             self.assertEqual(e.exception.code, KjarniError.INVALID_CONFIG)
 
+    def test_pronunciations_are_checked(self):
+        self.speaker.pronounce("Kjarni", "/kjˈɑɹni/")
+        with self.assertRaises(KjarniException) as e:
+            self.speaker.pronounce("Kjarni", "/kjˈɑɹnʏ/")
+        self.assertEqual(e.exception.code, KjarniError.INVALID_CONFIG)
+        self.assertIn("'ʏ'", str(e.exception))
+        with TempDir() as d:
+            bad = d / "bad.txt"
+            bad.write_text("Kjarni\n", encoding="utf-8")
+            with self.assertRaises(KjarniException) as e:
+                self.speaker.load_lexicon(bad)
+            self.assertEqual(e.exception.code, KjarniError.INVALID_CONFIG)
+        with self.assertRaises(KjarniException):
+            self.speaker.load_lexicon(TINY / "missing.txt")
+
     def test_an_unknown_default_voice_fails_at_once(self):
         with self.assertRaises(KjarniException) as e:
             Speaker(model_path=TINY, voice="af_nobody", fallback=False, quiet=True)
@@ -83,6 +98,20 @@ class Kokoro82mTest(unittest.TestCase):
         speech = self.speaker.speak("Hello world.")
         self.assertIsInstance(speech, Speech)
         self.assertTrue(1.0 < speech.duration < 3.0, speech.duration)
+
+    def test_words_are_read_as_given(self):
+        with TempDir() as d:
+            names = d / "names.txt"
+            names.write_text("# names\nKokoro  /kˈOkəɹO/\nNguyen  win\n", encoding="utf-8")
+            speaker = Speaker(fallback=False, quiet=True, lexicon=names)
+        speaker.pronounce("Kjarni", "/kjˈɑɹni/")
+        self.assertEqual(
+            speaker.phonemes("Kokoro's voice reads Kjarni and Nguyen."),
+            "kˈOkəɹOz vˈYs ɹˈidz kjˈɑɹni ænd wˈɪn.")
+        self.assertEqual(self.speaker.phonemes("Kjarni"), "")
+        self.assertEqual(
+            self.speaker.phonemes("I [read](+2) about [Kokoro](/kˈOkəɹO/)."),
+            "ˌI ɹˈɛd əbˈWt kˈOkəɹO.")
 
     def test_voices(self):
         voices = self.speaker.voices

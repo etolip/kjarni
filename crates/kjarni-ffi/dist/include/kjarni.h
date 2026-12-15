@@ -2797,6 +2797,38 @@ enum KjarniErrorCode kjarni_speaker_phonemes(const struct KjarniSpeaker *speaker
                                              char **out);
 
 /**
+ * Read `word` as `how` says, ahead of the built-in dictionaries: phonemes
+ * between slashes, such as "/kjˈɑɹni/", or another spelling, such as
+ * "kyarnee". The word is found as dictionary words are, capitalised or not
+ * and with endings such as "'s". Phonemes with a symbol Kokoro has no sound
+ * for give `KJARNI_ERROR_INVALID_CONFIG`.
+ *
+ * Text can also give a pronunciation where a word is used:
+ * "[Kjarni](/kjˈɑɹni/)", or "[read](+2)" for more stress.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle that no other thread is using.
+ * - `word` and `how` must be nul-terminated strings.
+ */
+enum KjarniErrorCode kjarni_speaker_pronounce(struct KjarniSpeaker *speaker,
+                                              const char *word,
+                                              const char *how);
+
+/**
+ * `kjarni_speaker_pronounce` for each word in a dictionary file: one word
+ * per line, then "/phonemes/" or another spelling; a line starting with "#"
+ * is skipped. A file that cannot be read, or a line that cannot be used,
+ * gives `KJARNI_ERROR_INVALID_CONFIG` and adds none of the file's words.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle that no other thread is using.
+ * - `path` must be a nul-terminated string.
+ */
+enum KjarniErrorCode kjarni_speaker_load_lexicon(struct KjarniSpeaker *speaker, const char *path);
+
+/**
  * The speaker's voices, by name: "af_heart", "bm_george" and the rest.
  *
  * # Safety

@@ -411,3 +411,49 @@ fn a_closed_output_pipe_ends_the_command_quietly() {
     assert!(!err.contains("Broken pipe"), "{err}");
     assert!(!err.contains("panicked"), "{err}");
 }
+
+/// A dictionary file is read and checked before anything is spoken.
+#[test]
+fn speak_checks_its_lexicon() {
+    let dir = std::env::temp_dir().join(format!("kjarni-cli-lexicon-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let good = dir.join("good.txt");
+    let bad = dir.join("bad.txt");
+    let wav = dir.join("out.wav");
+    std::fs::write(&good, "# names\nKjarni /kjˈɑɹni/\n").unwrap();
+    std::fs::write(&bad, "Kjarni /kjˈɑɹnʏ/\n").unwrap();
+    let tiny = testdata("kokoro");
+    let speak = |lexicon: &PathBuf| {
+        kjarni(&[
+            "speak",
+            "--model-path",
+            tiny.to_str().unwrap(),
+            "--voice",
+            "tiny_a",
+            "--phonemes",
+            "--lexicon",
+            lexicon.to_str().unwrap(),
+            "-o",
+            wav.to_str().unwrap(),
+            "-q",
+            "həlˈO.",
+        ])
+    };
+    let ok = speak(&good);
+    assert!(ok.status.success(), "{}", stderr(&ok));
+    assert!(wav.exists());
+    let refused = speak(&bad);
+    assert!(!refused.status.success());
+    assert!(stderr(&refused).contains("'ʏ'"), "{}", stderr(&refused));
+    let missing = speak(&dir.join("missing.txt"));
+    assert!(!missing.status.success());
+    assert!(
+        stderr(&missing).contains("missing.txt"),
+        "{}",
+        stderr(&missing)
+    );
+    for f in [&good, &bad, &wav] {
+        std::fs::remove_file(f).unwrap();
+    }
+    std::fs::remove_dir(&dir).unwrap();
+}

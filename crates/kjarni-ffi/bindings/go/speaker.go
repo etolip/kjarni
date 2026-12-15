@@ -209,6 +209,55 @@ func (s *Speaker) Stream(text, voice string, speed float32, onPiece func(*Speech
 	return nil
 }
 
+// Pronounce reads word as how says, ahead of the built-in dictionaries:
+// phonemes between slashes, such as "/kjˈɑɹni/", or another spelling, such as
+// "kyarnee". The word is found as dictionary words are, capitalised or not and
+// with endings such as "'s". Phonemes with a symbol Kokoro has no sound for
+// give ErrInvalidConfig.
+//
+// Text can also give a pronunciation where a word is used:
+// "[Kjarni](/kjˈɑɹni/)", or "[read](+2)" for more stress.
+func (s *Speaker) Pronounce(word, how string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("speaker is closed")
+	}
+	if _speakerPronounceSym == 0 {
+		return errors.New("this Kjarni library cannot take pronunciations; update it")
+	}
+	wordPtr, keepWord := cString(word)
+	defer keepWord()
+	howPtr, keepHow := cString(how)
+	defer keepHow()
+	r1, _, _ := purego.SyscallN(_speakerPronounceSym, s.handle, wordPtr, howPtr)
+	if code := int32(r1); code != 0 {
+		return lastError(code)
+	}
+	return nil
+}
+
+// LoadLexicon is Pronounce for each word in a dictionary file: one word per
+// line, then "/phonemes/" or another spelling; a line starting with "#" is
+// skipped. A bad line adds none of the file's words.
+func (s *Speaker) LoadLexicon(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("speaker is closed")
+	}
+	if _speakerLoadLexiconSym == 0 {
+		return errors.New("this Kjarni library cannot load a lexicon; update it")
+	}
+	pathPtr, keepPath := cString(path)
+	defer keepPath()
+	r1, _, _ := purego.SyscallN(_speakerLoadLexiconSym, s.handle, pathPtr)
+	if code := int32(r1); code != 0 {
+		return lastError(code)
+	}
+	return nil
+}
+
 // Phonemes returns the phonemes Kokoro reads for English text in voice's
 // English: American for a… voices, British for b…. "" is the speaker's voice.
 func (s *Speaker) Phonemes(text, voice string) (string, error) {

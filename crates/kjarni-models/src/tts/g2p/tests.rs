@@ -9,6 +9,7 @@ use kjarni_transformers::models::registry::get_default_cache_dir;
 use serde::Deserialize;
 
 use super::byt5::Byt5Fallback;
+use super::overrides::Reading;
 use super::{EnglishG2p, Fallback, lexicon_file};
 
 #[derive(Deserialize)]
@@ -130,4 +131,120 @@ async fn byt5_g2p_reads_unknown_words() {
             "{word}"
         );
     }
+}
+
+#[derive(Deserialize)]
+struct Overrides {
+    markup: Vec<Pair>,
+    words: std::collections::BTreeMap<String, String>,
+    with_words: Vec<Pair>,
+}
+
+#[derive(Deserialize)]
+struct Pair {
+    text: String,
+    us: String,
+    gb: String,
+}
+
+/// misaki's markup and gold-dictionary words, from `testdata/overrides.py`.
+fn overrides() -> Overrides {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tts/g2p/testdata/overrides.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn mismatches(g2p: &EnglishG2p, british: bool, pairs: &[Pair]) -> Vec<String> {
+    pairs
+        .iter()
+        .filter_map(|p| {
+            let want = if british { &p.gb } else { &p.us };
+            let got = g2p.phonemize(&p.text).unwrap();
+            (got != *want).then(|| format!("{:?}\n   kjarni: {got}\n   misaki: {want}", p.text))
+        })
+        .collect()
+}
+
+#[test]
+fn markup_is_read_as_misaki_reads_it() {
+    let Some(path) = dictionaries() else { return };
+    let r = overrides();
+    for british in [false, true] {
+        let g2p = EnglishG2p::from_file(&path, british, None).unwrap();
+        let wrong = mismatches(&g2p, british, &r.markup);
+        assert!(wrong.is_empty(), "british {british}:\n{}", wrong.join("\n"));
+    }
+}
+
+#[test]
+fn added_words_are_read_as_misaki_reads_its_own() {
+    let Some(path) = dictionaries() else { return };
+    let r = overrides();
+    let words: Vec<(String, Reading)> = r
+        .words
+        .iter()
+        .map(|(w, ps)| (w.clone(), Reading::Phonemes(ps.clone())))
+        .collect();
+    for british in [false, true] {
+        let mut g2p = EnglishG2p::from_file(&path, british, None).unwrap();
+        g2p.add_words(&words).unwrap();
+        let wrong = mismatches(&g2p, british, &r.with_words);
+        assert!(wrong.is_empty(), "british {british}:\n{}", wrong.join("\n"));
+    }
+}
+
+#[test]
+fn a_spelling_is_read_as_that_spelling_is() {
+    let Some(path) = dictionaries() else { return };
+    let mut g2p = EnglishG2p::from_file(&path, false, None).unwrap();
+    let win = g2p.phonemize("win").unwrap();
+    assert_eq!(win, "wˈɪn");
+    g2p.add_words(&[("Nguyen".into(), Reading::parse("win"))])
+        .unwrap();
+    assert_eq!(g2p.phonemize("Nguyen").unwrap(), win);
+    assert_eq!(g2p.phonemize("nguyen").unwrap(), win);
+}
+
+#[test]
+fn the_symbols_checked_are_kokoro_s_vocabulary() {
+    let dir = ModelType::Kokoro82M.cache_dir(&get_default_cache_dir());
+    let Ok(config) = std::fs::read_to_string(dir.join("config.json")) else {
+        eprintln!("skipping: no Kokoro config.json in {}", dir.display());
+        return;
+    };
+    let config: serde_json::Value = serde_json::from_str(&config).unwrap();
+    let mut vocab: Vec<&str> = config["vocab"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    vocab.sort();
+    let mut ours: Vec<String> = super::overrides::KOKORO_VOCAB
+        .chars()
+        .map(String::from)
+        .collect();
+    ours.sort();
+    assert_eq!(ours, vocab);
+}
+
+#[test]
+fn phonemes_kokoro_cannot_say_are_refused() {
+    let Some(path) = dictionaries() else { return };
+    let mut g2p = EnglishG2p::from_file(&path, false, None).unwrap();
+    let err = g2p
+        .add_words(&[("Kjarni".into(), Reading::parse("/kjˈarnʏ/"))])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("'ʏ'") && err.contains("Kjarni"), "{err}");
+    let err = g2p
+        .phonemize("[Kjarni](/kjˈarnʏ/)")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("'ʏ'"), "{err}");
+    let err = g2p
+        .add_words(&[("New York".into(), Reading::parse("/nu jɔɹk/"))])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("single word"), "{err}");
 }

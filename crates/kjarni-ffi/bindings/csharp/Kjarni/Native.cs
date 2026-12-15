@@ -1382,6 +1382,17 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             IntPtr cancelToken);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_speaker_pronounce(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string word,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string how);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_speaker_load_lexicon(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniErrorCode kjarni_speaker_phonemes(
             IntPtr handle,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string text,

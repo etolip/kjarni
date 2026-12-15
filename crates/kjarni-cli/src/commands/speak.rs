@@ -15,6 +15,7 @@ pub struct SpeakArgs<'a> {
     pub list_voices: bool,
     pub seed: u64,
     pub fallback: bool,
+    pub lexicons: &'a [String],
     pub gpu: bool,
     pub quiet: bool,
 }
@@ -34,6 +35,9 @@ pub async fn run(args: SpeakArgs<'_>) -> Result<()> {
         .speed(args.speed)
         .seed(args.seed)
         .fallback(fallback);
+    for path in args.lexicons {
+        builder = builder.lexicon(path);
+    }
     builder = if args.gpu {
         builder.gpu()
     } else {

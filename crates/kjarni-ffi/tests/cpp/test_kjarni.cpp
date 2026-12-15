@@ -1078,6 +1078,20 @@ void test_speaker() {
     });
     ok(!never_called.has_value() && never_called.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
        "streaming an unsupported language is an invalid config");
+
+    ok(s->pronounce("Kjarni", "/kjˈɑɹni/").has_value(), "a word is given phonemes");
+    auto unsayable = s->pronounce("Kjarni", "/kjˈɑɹnʏ/");
+    ok(!unsayable.has_value() && unsayable.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "phonemes Kokoro cannot say are an invalid config");
+    {
+        TempDir dir{"kjarni_cpp_lexicon"};
+        const auto file = (dir.path / "names.txt").string();
+        std::ofstream{file} << "# names\nKjarni /kjˈɑɹni/\nNguyen win\n";
+        ok(s->load_lexicon(file).has_value(), "a lexicon file loads");
+        auto missing = s->load_lexicon((dir.path / "missing.txt").string());
+        ok(!missing.has_value() && missing.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+           "a missing lexicon file is an invalid config");
+    }
 }
 
 void test_speaker_streaming() {

@@ -64,6 +64,43 @@ namespace Kjarni.Tests
             Assert.Equal(KjarniErrorCode.InvalidConfig, e.ErrorCode);
         }
 
+        [Fact]
+        public void PronunciationsAreChecked()
+        {
+            using var speaker = TinyA();
+            speaker.Pronounce("Kjarni", "/kjˈɑɹni/");
+            var e = Assert.Throws<KjarniException>(() => speaker.Pronounce("Kjarni", "/kjˈɑɹnʏ/"));
+            Assert.Equal(KjarniErrorCode.InvalidConfig, e.ErrorCode);
+            Assert.Contains("'ʏ'", e.Message);
+            var missing = Assert.Throws<KjarniException>(
+                () => speaker.LoadLexicon(Path.Combine(TinyModel(), "missing.txt")));
+            Assert.Equal(KjarniErrorCode.InvalidConfig, missing.ErrorCode);
+        }
+
+        [SkippableFact]
+        public void WordsAreReadAsGiven()
+        {
+            Heavy.SkipIfSet();
+            var file = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(file, "# names\nKokoro  /kˈOkəɹO/\nNguyen  win\n");
+                using var speaker = new Speaker(fallback: false, quiet: true);
+                speaker.LoadLexicon(file);
+                speaker.Pronounce("Kjarni", "/kjˈɑɹni/");
+                Assert.Equal(
+                    "kˈOkəɹOz vˈYs ɹˈidz kjˈɑɹni ænd wˈɪn.",
+                    speaker.Phonemes("Kokoro's voice reads Kjarni and Nguyen."));
+                Assert.Equal(
+                    "ˌI ɹˈɛd əbˈWt kˈOkəɹO.",
+                    speaker.Phonemes("I [read](+2) about [Kokoro](/kˈOkəɹO/)."));
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+        }
+
         [SkippableFact]
         public void SpeaksEnglishInAmericanAndBritishVoices()
         {

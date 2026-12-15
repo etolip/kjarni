@@ -12,6 +12,7 @@ pub mod byt5;
 pub mod lexicon;
 pub mod normalize;
 pub mod numbers;
+pub mod overrides;
 pub mod token;
 
 #[cfg(test)]
@@ -25,12 +26,15 @@ use anyhow::Context;
 use anyhow::Result;
 
 use lexicon::{CONSONANTS, Dictionaries, Lexicon, PRIMARY, apply_stress, is_vowel, stress_weight};
-use token::{Token, TokenContext, subtokenize, tokenize};
+use overrides::{Feature, Reading};
+use token::{Token, TokenContext, subtokenize, tokenize_at};
 
 const PUNCTS: &str = ";:,.!?—…\"“”";
 const NON_QUOTE_PUNCTS: &str = ";:,.!?—…";
 /// Pieces of a word that are not read: apostrophes, hyphens, stops, slashes.
 const SUBTOKEN_JUNKS: &str = "',-._‘’/";
+/// What misaki puts for a piece without phonemes when it joins pieces.
+const UNK: &str = "❓";
 const PUNCT_TAGS: [&str; 11] = [
     ".", ",", "-LRB-", "-RRB-", "``", "\"\"", "''", ":", "$", "#", "NFP",
 ];
@@ -114,6 +118,23 @@ fn merge(tokens: &[Token], unk: Option<&str>) -> Token {
         prespace: tokens[0].prespace,
         rating: None,
     }
+}
+
+/// Each token that is not the head of a word joined to the one before it,
+/// as misaki's `fold_left`.
+fn fold_left(tokens: Vec<Token>) -> Vec<Token> {
+    let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
+    for tk in tokens {
+        match out.pop() {
+            Some(prev) if !tk.is_head => out.push(merge(&[prev, tk], Some(UNK))),
+            Some(prev) => {
+                out.push(prev);
+                out.push(tk);
+            }
+            None => out.push(tk),
+        }
+    }
+    out
 }
 
 /// misaki's `retokenize`: each token split into pieces; currency symbols
@@ -361,10 +382,93 @@ impl EnglishG2p {
         self.lexicon.british()
     }
 
+    /// Words read as given, ahead of misaki's dictionaries: as phonemes, or
+    /// as another spelling is read. Each is found as the dictionaries' words
+    /// are, capitalised or not and with endings such as `'s` and `-ing`.
+    pub fn add_words(&mut self, words: &[(String, Reading)]) -> Result<()> {
+        for (word, reading) in words {
+            if word.is_empty() || word.contains(char::is_whitespace) {
+                return Err(overrides::BadPronunciation(format!(
+                    "\"{word}\" is not one word; a dictionary entry is a single word"
+                ))
+                .into());
+            }
+            let ps = match reading {
+                Reading::Phonemes(ps) => ps.clone(),
+                Reading::Spelling(spelling) => {
+                    let ps = self.phonemize_with(spelling, None)?;
+                    let ps = ps.trim_end_matches(|c: char| ".!?,;: ".contains(c)).trim();
+                    if ps.is_empty() {
+                        return Err(overrides::BadPronunciation(format!(
+                            "\"{spelling}\", given for \"{word}\", has no words to read"
+                        ))
+                        .into());
+                    }
+                    ps.to_string()
+                }
+            };
+            overrides::check_phonemes(word, &ps)?;
+            self.lexicon.insert(word, &ps);
+        }
+        Ok(())
+    }
+
     /// Kokoro's phonemes for `text`. A word neither the dictionaries nor the
     /// fallback can read is left out.
     pub fn phonemize(&self, text: &str) -> Result<String> {
         self.phonemize_with(text, self.fallback.as_deref())
+    }
+
+    /// The tokens of text with markup, each link's words given what it
+    /// asks, as misaki's `tokenize` aligns its features to spaCy's tokens.
+    fn marked_tokens(&self, marked: &overrides::Marked) -> Result<Vec<Token>> {
+        let lexicon = &self.lexicon;
+        let known = |w: &str| lexicon.in_gold(w);
+        let normalized = |plain: &str| -> String {
+            let n = normalize::normalize(plain, lexicon.british(), &known);
+            let mut out = String::new();
+            if plain.starts_with(char::is_whitespace) {
+                out.push(' ');
+            }
+            out.push_str(&n);
+            if plain.ends_with(char::is_whitespace) && !n.is_empty() {
+                out.push(' ');
+            }
+            out
+        };
+        let mut text = String::new();
+        let mut links: Vec<(std::ops::Range<usize>, &Feature)> = Vec::new();
+        for (plain, inner, feature) in &marked.parts {
+            text.push_str(&normalized(plain));
+            if let Feature::Phonemes(ps) = feature {
+                overrides::check_phonemes(inner, ps)?;
+            }
+            links.push((text.len()..text.len() + inner.len(), feature));
+            text.push_str(inner);
+        }
+        text.push_str(&normalized(&marked.rest));
+        let breaks: Vec<usize> = links.iter().flat_map(|(r, _)| [r.start, r.end]).collect();
+        let (mut tokens, spans) = tokenize_at(&text, &known, &breaks);
+        for (range, feature) in &links {
+            let covered = spans
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.start < range.end && range.start < s.end)
+                .map(|(i, _)| i);
+            for (n, i) in covered.enumerate() {
+                let tk = &mut tokens[i];
+                match feature {
+                    Feature::Stress(s) => tk.stress = Some(*s),
+                    Feature::Phonemes(ps) => {
+                        tk.is_head = n == 0;
+                        tk.phonemes = Some(if n == 0 { ps.clone() } else { String::new() });
+                        tk.rating = Some(5);
+                    }
+                    Feature::NumFlags(f) => tk.num_flags = f.clone(),
+                }
+            }
+        }
+        Ok(fold_left(tokens))
     }
 
     /// [`Self::phonemize`] with `fallback` for the words the dictionaries
@@ -380,8 +484,16 @@ impl EnglishG2p {
         };
         let has_fallback = fallback.is_some();
         let lexicon = &self.lexicon;
-        let text = normalize::normalize(text, lexicon.british(), &|w| lexicon.in_gold(w));
-        let tokens = tokenize(&text, &|w| lexicon.in_gold(w));
+        let known = |w: &str| lexicon.in_gold(w);
+        let marked = overrides::parse(text);
+        let tokens = match marked {
+            Some(m) if !m.parts.is_empty() => self.marked_tokens(&m)?,
+            _ => {
+                let plain = marked.as_ref().map_or(text, |m| m.rest.as_str());
+                let text = normalize::normalize(plain, lexicon.british(), &known);
+                tokenize_at(&text, &known, &[]).0
+            }
+        };
         let mut words = retokenize(tokens);
         let mut ctx = TokenContext::default();
         for word in words.iter_mut().rev() {
