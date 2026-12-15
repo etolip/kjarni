@@ -5,6 +5,7 @@ import wave
 from _support import GETTYSBURG, PHOTOS, SPEECH_WAV, TWO_SPEAKERS, TempDir, heavy
 from kjarni import (
     CancelToken,
+    Diarizer,
     ImageIndex,
     TranscriptionStage,
     KjarniException,
@@ -215,6 +216,49 @@ class SpeakerTest(unittest.TestCase):
         self.assertEqual(transcriber.transcribe_file(TWO_SPEAKERS).text, t.text)
         words = [w for s in t.segments for w in s.words]
         self.assertIn((" country.", 0), [(w.text, w.speaker) for w in words])
+
+
+# transformers 5.25.1's `extract_speaker_dict` on two_speakers.flac, as
+# (speaker, start, end): Kennedy, a LibriVox reader, then Kennedy again.
+TWO_SPEAKER_TURNS = [
+    (0, 0.32, 2.35), (0, 3.28, 4.77), (0, 5.36, 10.64), (1, 11.75, 13.40),
+    (1, 15.34, 29.00), (0, 29.81, 31.84), (0, 32.79, 34.16), (0, 34.88, 35.00),
+]
+
+
+@heavy
+class DiarizerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.diarizer = Diarizer(quiet=True)
+
+    def test_turns_match_transformers(self):
+        d = self.diarizer.diarize(TWO_SPEAKERS)
+        self.assertEqual(d.speakers, 2)
+        self.assertAlmostEqual(d.duration, 35.0, delta=0.05)
+        self.assertEqual(len(d.turns), len(TWO_SPEAKER_TURNS))
+        for turn, (speaker, start, end) in zip(d.turns, TWO_SPEAKER_TURNS):
+            self.assertEqual(turn.speaker, speaker)
+            self.assertAlmostEqual(turn.start, start, delta=0.015)
+            self.assertAlmostEqual(turn.end, end, delta=0.015)
+        rttm = d.to_rttm("two_speakers").splitlines()
+        self.assertEqual(len(rttm), len(d.turns))
+        self.assertEqual(rttm[3].split()[:5], ["SPEAKER", "two_speakers", "1", "11.750", "1.650"])
+        self.assertEqual(rttm[3].split()[7], "speaker_2")
+
+    def test_samples_and_a_limit(self):
+        samples, rate = _wav_samples(SPEECH_WAV)
+        self.assertEqual(self.diarizer.diarize_audio(samples, rate),
+                         self.diarizer.diarize_audio(array.array("f", samples), rate))
+        one = Diarizer(max_speakers=1, quiet=True).diarize(TWO_SPEAKERS)
+        self.assertEqual(one.speakers, 1)
+        self.assertTrue(all(t.speaker == 0 for t in one.turns))
+
+    def test_bad_input(self):
+        with self.assertRaises(ValueError):
+            Diarizer(max_speakers=0)
+        with self.assertRaises(KjarniException):
+            self.diarizer.diarize("/no/such/file.wav")
 
 
 @heavy

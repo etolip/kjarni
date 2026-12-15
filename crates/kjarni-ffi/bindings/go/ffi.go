@@ -227,6 +227,15 @@ var (
 	_pronouncerPronounceBatchSym uintptr
 	_stringArrayFreeSym          uintptr
 
+	// Speaker diarization on its own. Optional too: a library from before it
+	// leaves these zero and NewDiarizer reports it.
+	_diarizerNewSym          uintptr
+	_diarizerFreeSym         uintptr
+	_diarizerDiarizeFileSym  uintptr
+	_diarizerDiarizeAudioSym uintptr
+	_diarizationToRttmSym    uintptr
+	_diarizationFreeSym      uintptr
+
 	// Text to speech. Optional too: a library from before it leaves these
 	// zero and NewSpeaker reports it.
 	_speakerNewSym           uintptr
@@ -509,6 +518,13 @@ func initFFI() error {
 	_pronouncerPronounceSym, _ = symbol(handle, "kjarni_pronouncer_pronounce")
 	_pronouncerPronounceBatchSym, _ = symbol(handle, "kjarni_pronouncer_pronounce_batch")
 	_stringArrayFreeSym, _ = symbol(handle, "kjarni_string_array_free")
+
+	_diarizerNewSym, _ = symbol(handle, "kjarni_diarizer_new")
+	_diarizerFreeSym, _ = symbol(handle, "kjarni_diarizer_free")
+	_diarizerDiarizeFileSym, _ = symbol(handle, "kjarni_diarizer_diarize_file")
+	_diarizerDiarizeAudioSym, _ = symbol(handle, "kjarni_diarizer_diarize_audio")
+	_diarizationToRttmSym, _ = symbol(handle, "kjarni_diarization_to_rttm")
+	_diarizationFreeSym, _ = symbol(handle, "kjarni_diarization_free")
 
 	_speakerNewSym, _ = symbol(handle, "kjarni_speaker_new")
 	_speakerFreeSym, _ = symbol(handle, "kjarni_speaker_free")

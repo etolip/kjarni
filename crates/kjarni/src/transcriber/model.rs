@@ -32,7 +32,7 @@ const QWEN_TIMED_SEARCH_SECS: usize = 5;
 
 /// A failure, or [`TranscriberError::Cancelled`] when the error is
 /// [`Cancelled`].
-fn failed_or_cancelled(e: anyhow::Error) -> TranscriberError {
+pub(crate) fn failed_or_cancelled(e: anyhow::Error) -> TranscriberError {
     if e.is::<Cancelled>() {
         TranscriberError::Cancelled
     } else {
@@ -56,7 +56,7 @@ const KYUTAI_FEED_SECS: f32 = 0.5;
 /// A timed Kyutai segment ends at a sentence's end or after this many words.
 const KYUTAI_SEGMENT_WORDS: usize = 24;
 /// The rate the diarizer hears audio at.
-const DIARIZER_SAMPLE_RATE: u32 = 16_000;
+pub(crate) const DIARIZER_SAMPLE_RATE: u32 = 16_000;
 
 /// The model behind a transcriber.
 #[derive(Clone)]
@@ -291,7 +291,7 @@ impl Transcriber {
         max_speakers: Option<usize>,
     ) -> TranscriberResult<Self> {
         validation::validate_speakers(diarizer.is_some(), max_speakers)?;
-        self.diarizer = diarizer.map(|d| d.0.clone());
+        self.diarizer = diarizer.map(|d| d.model.clone());
         self.max_speakers = max_speakers;
         if self.diarizer.is_some() {
             self.timestamps = true;
@@ -953,7 +953,7 @@ impl Transcriber {
 }
 
 /// Resample audio via linear interpolation.
-pub(super) fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
+pub(crate) fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
     if from_rate == to_rate || samples.is_empty() {
         return samples.to_vec();
     }

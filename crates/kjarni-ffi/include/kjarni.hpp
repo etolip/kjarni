@@ -1613,6 +1613,101 @@ private:
     detail::Handle<KjarniPronouncer, kjarni_pronouncer_free> handle_;
 };
 
+// ─── Diarizer ────────────────────────────────────────────────────
+
+struct DiarizerOptions {
+    /// At most this many speakers, the ones heard longest; speech the model gives
+    /// to anyone else goes to the kept speaker heard nearest it. 0 for no limit.
+    std::size_t max_speakers = 0;
+    bool quiet = true;
+};
+
+/// One stretch of speech by one speaker.
+struct SpeakerTurn {
+    /// Seconds from the start of the recording.
+    float start = 0;
+    float end = 0;
+    /// Numbered from 0 in the order speakers are first heard.
+    std::size_t speaker = 0;
+};
+
+/// Who speaks when in a recording.
+struct Diarization {
+    /// Sorted by start time, then speaker. Turns overlap where two talk at once.
+    std::vector<SpeakerTurn> turns;
+    /// How many speakers are heard.
+    std::size_t speakers = 0;
+    /// The recording's length in seconds.
+    float duration_secs = 0;
+
+    /// The turns as RTTM, the format pyannote and the DIHARD scoring tools read:
+    /// one `SPEAKER` line a turn, speakers as `speaker_1`, `speaker_2` and so on.
+    [[nodiscard]] std::string to_rttm(std::string_view file_id = "audio") const {
+        std::vector<KjarniSpeakerTurn> raw;
+        raw.reserve(turns.size());
+        for (const auto& t : turns) raw.push_back(KjarniSpeakerTurn{t.start, t.end, t.speaker});
+        const KjarniDiarization d{raw.empty() ? nullptr : raw.data(), raw.size(), speakers, duration_secs};
+        const std::string id{file_id};
+        return detail::take_string(kjarni_diarization_to_rttm(&d, id.c_str()));
+    }
+};
+
+/// Who speaks when in a recording, without a transcript, with NVIDIA's
+/// Nemotron 3 Diarization.
+class Diarizer {
+public:
+    using Options = DiarizerOptions;
+
+    /// Loads the model, downloading it (about 400 MB) on first use.
+    [[nodiscard]] static Result<Diarizer> create(const DiarizerOptions& opts = {}) {
+        KjarniDiarizerConfig cfg = kjarni_diarizer_config_default();
+        cfg.max_speakers = opts.max_speakers;
+        cfg.quiet = opts.quiet ? 1 : 0;
+        KjarniDiarizer* raw = nullptr;
+        if (auto e = detail::check(kjarni_diarizer_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return Diarizer{raw};
+    }
+
+    /// Who speaks when in an audio file (WAV, MP3, FLAC, OGG and others).
+    [[nodiscard]] Result<Diarization> diarize_file(std::string_view path) const {
+        const std::string p{path};
+        detail::Owning<KjarniDiarization, kjarni_diarization_free> out;
+        if (auto e = detail::check(kjarni_diarizer_diarize_file(handle_.get(), p.c_str(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// Who speaks when in mono samples in -1..1 at any sample rate.
+    [[nodiscard]] Result<Diarization> diarize(std::span<const float> samples, std::uint32_t sample_rate) const {
+        detail::Owning<KjarniDiarization, kjarni_diarization_free> out;
+        if (auto e = detail::check(kjarni_diarizer_diarize_audio(handle_.get(), samples.data(), samples.size(),
+                                                                 sample_rate, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+private:
+    explicit Diarizer(KjarniDiarizer* raw) noexcept : handle_(raw) {}
+
+    static Diarization copy(const KjarniDiarization& raw) {
+        Diarization d;
+        d.speakers = raw.speakers;
+        d.duration_secs = raw.duration_secs;
+        d.turns.reserve(raw.len);
+        for (std::size_t i = 0; i < raw.len; ++i) {
+            d.turns.push_back(SpeakerTurn{raw.turns[i].start, raw.turns[i].end, raw.turns[i].speaker});
+        }
+        return d;
+    }
+
+    detail::Handle<KjarniDiarizer, kjarni_diarizer_free> handle_;
+};
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 struct SpeakerOptions {

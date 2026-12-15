@@ -75,6 +75,7 @@ static_assert(std::is_move_constructible_v<kjarni::LiveTranscription>);
 static_assert(std::is_move_constructible_v<kjarni::Summarizer>);
 static_assert(std::is_move_constructible_v<kjarni::Translator>);
 static_assert(std::is_move_constructible_v<kjarni::Pronouncer>);
+static_assert(std::is_move_constructible_v<kjarni::Diarizer>);
 static_assert(std::is_move_constructible_v<kjarni::Speaker>);
 static_assert(std::is_move_constructible_v<kjarni::Speech>);
 static_assert(std::is_move_constructible_v<kjarni::ImageIndex>);
@@ -92,6 +93,7 @@ static_assert(!std::is_copy_constructible_v<kjarni::LiveTranscription>);
 static_assert(!std::is_copy_constructible_v<kjarni::Summarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Translator>);
 static_assert(!std::is_copy_constructible_v<kjarni::Pronouncer>);
+static_assert(!std::is_copy_constructible_v<kjarni::Diarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speaker>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speech>);
 static_assert(!std::is_copy_constructible_v<kjarni::ImageIndex>);
@@ -945,6 +947,52 @@ void test_pronouncer() {
     ok(!kjarni::Pronouncer::create({.model = "flan-t5-base"}).has_value(), "a model that is not g2p fails");
 }
 
+// ─── Diarizer ────────────────────────────────────────────────────
+
+// Expected turns are transformers 5.25.1's extract_speaker_dict on
+// two_speakers.flac: Kennedy, a LibriVox reader, then Kennedy again.
+void test_diarizer() {
+    section("diarizer");
+
+    auto d = kjarni::Diarizer::create();
+    if (!d) { ok(false, "diarizer loads"); return; }
+
+    const kjarni::SpeakerTurn want[] = {
+        {0.32f, 2.35f, 0},   {3.28f, 4.77f, 0},   {5.36f, 10.64f, 0}, {11.75f, 13.40f, 1},
+        {15.34f, 29.00f, 1}, {29.81f, 31.84f, 0}, {32.79f, 34.16f, 0}, {34.88f, 35.00f, 0},
+    };
+    const auto flac = (repo_root() / "crates/kjarni/tests/fixtures/two_speakers.flac").string();
+    auto got = d->diarize_file(flac);
+    ok(got.has_value() && got->speakers == 2 && got->turns.size() == std::size(want),
+       "two speakers in eight turns");
+    if (got && got->turns.size() == std::size(want)) {
+        bool same = true;
+        for (std::size_t i = 0; i < std::size(want); ++i) {
+            const auto& t = got->turns[i];
+            same = same && t.speaker == want[i].speaker && std::abs(t.start - want[i].start) < 0.015f &&
+                   std::abs(t.end - want[i].end) < 0.015f;
+        }
+        ok(same, "each turn within a frame of transformers'");
+        const auto rttm = got->to_rttm("two_speakers");
+        ok(rttm.find("SPEAKER two_speakers 1 11.750 1.650 <NA> <NA> speaker_2 <NA> <NA>\n") !=
+               std::string::npos,
+           "RTTM names speakers from 1");
+    }
+
+    const std::vector<float> silence(16000, 0.0f);
+    auto quiet = d->diarize(silence, 16000);
+    ok(quiet.has_value() && quiet->turns.empty() && quiet->speakers == 0, "silence has no speakers");
+
+    auto missing = d->diarize_file("/no/such/file.wav");
+    ok(!missing.has_value() && missing.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a missing file is an invalid config");
+
+    auto one = kjarni::Diarizer::create({.max_speakers = 1});
+    if (!one) { ok(false, "a limited diarizer loads"); return; }
+    auto single = one->diarize_file(flac);
+    ok(single.has_value() && single->speakers == 1, "a limit of one names one speaker");
+}
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 // The tiny random Kokoro kjarni-models tests with: voices `tiny_a` and
@@ -1222,6 +1270,7 @@ int main() {
     test_summarizer();
     test_translator();
     test_pronouncer();
+    test_diarizer();
     test_speaker();
     test_speaker_streaming();
     test_image_index();

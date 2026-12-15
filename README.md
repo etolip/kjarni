@@ -236,6 +236,7 @@ same input gives byte-identical output in all of them, which the tests check.
 | Indexing and hybrid search | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Chat and streaming | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Speech to text (Whisper, Qwen3-ASR, Kyutai) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| Who speaks when (Nemotron diarization) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Summarization | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Translation | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Pronunciation (word to IPA) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
@@ -273,6 +274,7 @@ vectors = client.embeddings.create(model="minilm-l6-v2", input=["hello", "world"
 | `/v1/completions` | OpenAI | continues raw text |
 | `/v1/embeddings` | OpenAI | embeddings, as floats or base64 |
 | `/v1/audio/transcriptions`, `/v1/audio/translations` | OpenAI | speech to text, and to English; JSON, text, SRT or WebVTT |
+| `/v1/audio/diarizations` | Kjarni | who speaks when, as JSON or RTTM |
 | `/v1/audio/live` | Kjarni | live speech to text over a WebSocket: audio in, each word out as it is heard |
 | `/v1/models` | OpenAI | every model Kjarni has, and which endpoint each serves |
 | `/v1/rerank` | Cohere and Jina | orders documents by relevance to a query |
