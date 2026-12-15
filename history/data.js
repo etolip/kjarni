@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797351607894,
+  "lastUpdate": 1797353087309,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10476,6 +10476,66 @@ window.BENCHMARK_DATA = {
             "value": 30.83,
             "unit": "tokens/s",
             "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.999"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 621.14,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.003"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.47,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.007"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b6e276fda401d0c62d6b566dc800379db881faf8",
+          "message": "Kokoro in 114 MB: f16 and int8 blocks in .kjq (#473)\n\n* Kokoro in 114 MB: f16 and int8 blocks in .kjq\n\nKJQ8 gains two ways to store a tensor: f16 (storage 2) and BlockQ8_0 over the flattened tensor, any rank (storage 3), both widened to f32 when unpacked. Existing KJQ1 and KJQ8 files read as before, and an unknown storage is refused by name.\n\nquantize_model.py --format kokoro writes Kokoro-82M as one file: the audio decoder's weight tensors in int8 blocks, everything else in f16. int8 before the decoder moves the predicted durations; the decoder's small tensors stay f16 because Snake's alpha divides, and an alpha that rounds to zero makes every sample NaN. On the real model it sounds the same as f32: 1.23 dB spectral difference against 1.20 between two random seeds, every sentence the same length. It also writes one file per voice.\n\nKokoroModel::from_bytes takes a .kjq and its config from inside it, from_folder takes kokoro-82m.kjq when there is no model.safetensors, and add_voices (WasmSpeaker.addVoices) adds voices after loading. The tiny Kokoro's model.kjq is checked against PyTorch: same durations, audio 24 dB above the difference.\n\n* Release a WebGPU build of the wasm engine too\n\nkjarni-wasm-gpu.tar.gz beside kjarni-wasm.tar.gz, built with wasm-gpu, so a page like the speech demo can use a released engine with Kokoro's decoder on the GPU. It builds on every run of the WASM job, so a pull request checks it. npm keeps the CPU build.",
+          "timestamp": "2026-12-15T15:03:36Z",
+          "tree_id": "a8900bf9b35237368a311e3c3ed9a6b169b7caad",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/b6e276fda401d0c62d6b566dc800379db881faf8"
+        },
+        "date": 1797353086550,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 532.15,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.83,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.999"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 505.06,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.136"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 26.34,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.007"
           },
           {
             "name": "windows-x64 embed",
