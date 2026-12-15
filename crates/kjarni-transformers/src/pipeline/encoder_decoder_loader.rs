@@ -99,14 +99,41 @@ impl Seq2SeqLoader {
         generation_config: HFGenerationConfig,
     ) -> Result<M> {
         let weights: ModelWeights = M::complete_weights(ModelWeights::new(model_path)?)?;
-        let load_config: ModelLoadConfig = load_config.unwrap_or_default();
+        let tokenizer = crate::tokenizer::load_model_tokenizer(model_path)?;
+        let gen_defaults =
+            if let Ok(json) = std::fs::read_to_string(model_path.join("generation_config.json")) {
+                HFGenerationDefaults::from_json(&json).ok()
+            } else {
+                None
+            };
+        let mut model = Self::load_from_weights::<M>(
+            weights,
+            tokenizer,
+            device,
+            context,
+            load_config,
+            gen_defaults,
+            generation_config,
+        )?;
+        model.configure_tokenizer(model_path)?;
+        Ok(model)
+    }
 
-        // Config & Tokenizer
+    /// A model from weights already read and a tokenizer already built, as
+    /// the browser has them: no folder is read.
+    pub fn load_from_weights<M: EncoderDecoderModelFactory>(
+        weights: ModelWeights,
+        tokenizer: Tokenizer,
+        device: Device,
+        context: Option<Arc<WgpuContext>>,
+        load_config: Option<ModelLoadConfig>,
+        gen_defaults: Option<HFGenerationDefaults>,
+        generation_config: HFGenerationConfig,
+    ) -> Result<M> {
+        let load_config: ModelLoadConfig = load_config.unwrap_or_default();
         let config = M::load_config(&weights)?;
         let meta: ModelMetadata = config.metadata();
         let layout: ModelLayout = config.layout();
-
-        let tokenizer = crate::tokenizer::load_model_tokenizer(model_path)?;
 
         // Build Backends
         let (cpu_enc, gpu_enc, cpu_dec, gpu_dec) = M::build_backends(
@@ -128,18 +155,13 @@ impl Seq2SeqLoader {
                 .with_decoder_backends(cpu_dec, gpu_dec)
                 .build()?;
 
-        // Generation Defaults
-        let gen_defaults =
-            if let Ok(json) = std::fs::read_to_string(model_path.join("generation_config.json")) {
-                HFGenerationDefaults::from_json(&json).ok()
-            } else {
-                None
-            };
-
-        let mut model =
-            M::new_from_pipeline(pipeline, tokenizer, config, gen_defaults, generation_config);
-        model.configure_tokenizer(model_path)?;
-        Ok(model)
+        Ok(M::new_from_pipeline(
+            pipeline,
+            tokenizer,
+            config,
+            gen_defaults,
+            generation_config,
+        ))
     }
 }
 

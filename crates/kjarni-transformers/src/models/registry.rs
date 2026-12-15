@@ -227,6 +227,7 @@ pub enum ModelType {
     Llama3_1_8B_Instruct,
     DeepSeek_R1_Distill_Llama_8B,
     ByT5G2p,
+    ByT5G2pTiny,
     FlanT5Base,
     FlanT5Large,
     DistilBartCnn,
@@ -388,6 +389,7 @@ impl ModelType {
 
             // Seq2Seq
             Self::ByT5G2p => "byt5-g2p",
+            Self::ByT5G2pTiny => "byt5-g2p-tiny",
             Self::FlanT5Base => "flan-t5-base",
             Self::FlanT5Large => "flan-t5-large",
             Self::DistilBartCnn => "distilbart-cnn",
@@ -996,6 +998,22 @@ impl ModelType {
                 size_mb: 1200,
                 params_millions: 300,
             },
+            Self::ByT5G2pTiny => ModelInfo {
+                architecture: ModelArchitecture::T5,
+                task: ModelTask::Seq2Seq,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100/resolve/main/tokenizer_config.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "CharsiuG2P multilingual grapheme-to-phoneme model, 8-layer tiny version.",
+                size_mb: 29,
+                params_millions: 7,
+            },
             Self::FlanT5Base => ModelInfo {
                 architecture: ModelArchitecture::T5,
                 task: ModelTask::Seq2Seq,
@@ -1483,6 +1501,9 @@ impl ModelType {
             | "distilbart-cnn-12-6" => Some(Self::DistilBartCnn),
             "bart-large-cnn" | "facebook/bart-large-cnn" => Some(Self::BartLargeCnn),
             "byt5-g2p" | "kjarni-ai/g2p_multilingual_byt5_small_100" => Some(Self::ByT5G2p),
+            "byt5-g2p-tiny" | "kjarni-ai/g2p_multilingual_byt5_tiny_8_layers_100" => {
+                Some(Self::ByT5G2pTiny)
+            }
             "opus-mt-en-de" | "helsinki-nlp/opus-mt-en-de" => Some(Self::OpusMtEnDe),
             "opus-mt-de-en" | "helsinki-nlp/opus-mt-de-en" => Some(Self::OpusMtDeEn),
             "opus-mt-fr-en" | "helsinki-nlp/opus-mt-fr-en" => Some(Self::OpusMtFrEn),
@@ -2612,6 +2633,10 @@ mod tests {
             ("llama3.1-8b-instruct", "meta-llama_Llama-3.1-8B-Instruct"),
             ("deepseek-r1-8b", "deepseek-ai_DeepSeek-R1-Distill-Llama-8B"),
             ("byt5-g2p", "kjarni-ai_g2p_multilingual_byT5_small_100"),
+            (
+                "byt5-g2p-tiny",
+                "kjarni-ai_g2p_multilingual_byT5_tiny_8_layers_100",
+            ),
             ("flan-t5-base", "google_flan-t5-base"),
             ("flan-t5-large", "google_flan-t5-large"),
             ("distilbart-cnn", "olafuraron_distilbart-cnn-12-6"),

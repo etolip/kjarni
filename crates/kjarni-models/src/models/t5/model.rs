@@ -1,3 +1,4 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -11,16 +12,19 @@ use crate::models::t5::T5Task;
 use super::config::T5Config;
 
 use kjarni_transformers::{
-    LanguageModel, ModelType, WgpuContext,
+    LanguageModel, WgpuContext,
     cache::{Cache, CpuBeamKVCache},
     common::{
         BeamSearchParams, DecodingStrategy, GenerationConfig, HFGenerationConfig,
         HFGenerationDefaults, ModelGenerationDefaults,
     },
     cpu::{
-        encoder::{CpuEncoderOps, GpuEncoderOps, prelude::*, traits::CpuEncoder},
+        encoder::{
+            CpuEncoderOps,
+            prelude::*,
+            traits::{CpuEncoder, GpuEncoder},
+        },
         encoder_decoder::{
-            Seq2SeqGPUDecoder, Seq2SeqGPUEncoder,
             cpu_decoder::{Seq2SeqCPUDecoder, Seq2SeqDecoderConfig},
             cpu_encoder::{Seq2SeqCPUEncoder, Seq2SeqEncoderConfig},
         },
@@ -32,11 +36,19 @@ use kjarni_transformers::{
             GpuEncoderDecoderOps,
         },
     },
-    gpu::{GpuTensor, GpuTensorPool, cache::GpuBeamKVCache},
-    models::base::{ModelInput, ModelLoadConfig},
+    models::base::ModelLoadConfig,
     pipeline::{EncoderDecoderModelFactory, EncoderDecoderPipeline},
     traits::{Device, InferenceModel, ModelConfig as _, ModelLayout, ModelMetadata},
     weights::ModelWeights,
+};
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+use kjarni_transformers::{
+    cpu::{
+        encoder::GpuEncoderOps,
+        encoder_decoder::{Seq2SeqGPUDecoder, Seq2SeqGPUEncoder},
+    },
+    gpu::{GpuTensor, GpuTensorPool, cache::GpuBeamKVCache},
+    models::base::ModelInput,
 };
 
 pub struct T5Model {
@@ -89,7 +101,16 @@ impl EncoderDecoderModelFactory for T5Model {
     )> {
         let mut cpu_enc = None;
         let mut cpu_dec = None;
+        // Set only on the GPU, which a wasm build without wasm-gpu lacks.
+        #[cfg_attr(
+            all(target_arch = "wasm32", not(feature = "wasm-gpu")),
+            allow(unused_mut)
+        )]
         let mut gpu_enc = None;
+        #[cfg_attr(
+            all(target_arch = "wasm32", not(feature = "wasm-gpu")),
+            allow(unused_mut)
+        )]
         let mut gpu_dec = None;
 
         let buckets = PositionEncodingType::RelativeBias {
@@ -116,21 +137,29 @@ impl EncoderDecoderModelFactory for T5Model {
                 *load_config,
             )?) as Box<dyn CpuCrossDecoder>);
         } else if device.is_gpu() {
-            let ctx = context.ok_or_else(|| anyhow!("the GPU needs a WgpuContext"))?;
-            gpu_enc = Some(Box::new(Seq2SeqGPUEncoder::new(
-                ctx,
-                weights,
-                config.as_ref(),
-                enc_config,
-                *load_config,
-            )?) as Box<dyn GpuEncoder>);
-            gpu_dec = Some(Box::new(Seq2SeqGPUDecoder::new(
-                ctx,
-                weights,
-                config.as_ref(),
-                dec_config,
-                *load_config,
-            )?) as Box<dyn GpuCrossDecoder>);
+            #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+            {
+                let _ = context;
+                return Err(anyhow!("T5 on a GPU needs the wasm-gpu build"));
+            }
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+            {
+                let ctx = context.ok_or_else(|| anyhow!("the GPU needs a WgpuContext"))?;
+                gpu_enc = Some(Box::new(Seq2SeqGPUEncoder::new(
+                    ctx,
+                    weights,
+                    config.as_ref(),
+                    enc_config,
+                    *load_config,
+                )?) as Box<dyn GpuEncoder>);
+                gpu_dec = Some(Box::new(Seq2SeqGPUDecoder::new(
+                    ctx,
+                    weights,
+                    config.as_ref(),
+                    dec_config,
+                    *load_config,
+                )?) as Box<dyn GpuCrossDecoder>);
+            }
         }
 
         Ok((cpu_enc, gpu_enc, cpu_dec, gpu_dec))
@@ -154,7 +183,41 @@ impl EncoderDecoderModelFactory for T5Model {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::ModelType;
+
 impl T5Model {
+    /// A ByT5 model from the bytes of `model.safetensors`, `config.json` and
+    /// `tokenizer_config.json`, on the CPU: how the browser, which has no
+    /// files, loads one. The same model [`Seq2SeqLoader::load_from_pretrained`]
+    /// loads from a folder of those files.
+    ///
+    /// [`Seq2SeqLoader::load_from_pretrained`]: kjarni_transformers::pipeline::Seq2SeqLoader::load_from_pretrained
+    pub fn byt5_from_bytes(
+        safetensors: &[u8],
+        config_json: &str,
+        tokenizer_config_json: &str,
+    ) -> Result<Self> {
+        let weights = ModelWeights::from_safetensors_bytes(safetensors, config_json)?;
+        let weights = <Self as EncoderDecoderModelFactory>::complete_weights(weights)?;
+        let tokenizer = kjarni_transformers::tokenizer::from_dir::byt5_tokenizer_from_json(
+            tokenizer_config_json,
+            config_json,
+        )?;
+        let mut model: Self = kjarni_transformers::pipeline::Seq2SeqLoader::load_from_weights(
+            weights,
+            tokenizer,
+            Device::Cpu,
+            None,
+            None,
+            None,
+            HFGenerationConfig::default(),
+        )?;
+        model.uses_byt5 = true;
+        Ok(model)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn from_registry(
         model_type: ModelType,
         cache_dir: Option<PathBuf>,
@@ -236,6 +299,7 @@ impl InferenceModel for T5Model {
         self.pipeline.plan().layers
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     fn context(&self) -> Option<Arc<WgpuContext>> {
         self.pipeline.context().cloned()
     }
@@ -262,6 +326,7 @@ impl CpuEncoderOps for T5Model {
     }
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 impl GpuEncoderOps for T5Model {
     fn encoder(&self) -> &dyn GpuEncoder {
         self.pipeline.gpu_encoder().expect("GPU Encoder not active")
@@ -291,6 +356,7 @@ impl EncoderLanguageModel for T5Model {
         }
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     fn encoder_gpu_ops(&self) -> Option<&dyn GpuEncoderOps> {
         if self.pipeline.gpu_encoder().is_some() {
             Some(self)
@@ -370,6 +436,9 @@ impl LanguageModel for T5Model {
                     self.config.num_heads * self.config.d_kv,
                 )))
             }
+            #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+            Device::Wgpu => Err(anyhow!("T5 on a GPU needs the wasm-gpu build")),
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             Device::Wgpu => {
                 let context = self
                     .context()
@@ -429,6 +498,7 @@ impl CpuEncoderDecoderOps for T5Model {
     }
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 impl GpuEncoderDecoderOps for T5Model {
     fn decoder(&self) -> &dyn GpuCrossDecoder {
         self.pipeline.gpu_decoder().expect("GPU Decoder not active")
@@ -538,11 +608,11 @@ impl EncoderDecoderLanguageModel for T5Model {
     }
 
     fn encoder_decoder_gpu_ops(&self) -> Option<&dyn GpuEncoderDecoderOps> {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         if self.pipeline.gpu_decoder().is_some() {
-            Some(self)
-        } else {
-            None
+            return Some(self);
         }
+        None
     }
 
     fn decoder_start_token_id(&self) -> u32 {

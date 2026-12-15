@@ -56,6 +56,28 @@ pub const TOKENIZER_FILES: &[&str] = &[
 /// The SentencePiece files, by the name each Python tokenizer class gives it.
 const SPM_FILES: [&str; 3] = ["sentencepiece.bpe.model", "spiece.model", "tokenizer.model"];
 
+/// The ByT5 byte tokenizer from the text of `tokenizer_config.json` and
+/// `config.json`, for a model that arrives without a folder, as in the
+/// browser. The same tokenizer [`load_tokenizer`] builds from those files.
+pub fn byt5_tokenizer_from_json(tokenizer_config: &str, config: &str) -> Result<Tokenizer> {
+    let object = |text: &str, name: &str| -> Result<serde_json::Map<String, Value>> {
+        match serde_json::from_str(text).with_context(|| format!("parsing {name}"))? {
+            Value::Object(map) => Ok(map),
+            _ => bail!("{name} is not a JSON object"),
+        }
+    };
+    let settings = Settings::from_objects(
+        object(tokenizer_config, "tokenizer_config.json")?,
+        object(config, "config.json")?,
+    );
+    if settings.tokenizer_class() != Some("ByT5Tokenizer") {
+        bail!("not a ByT5 tokenizer: {}", settings.describe());
+    }
+    let mut tokenizer = build_byt5(&settings)?;
+    add_tokens(&mut tokenizer, None, Kind::ByT5, &settings)?;
+    Ok(tokenizer)
+}
+
 /// Whether the folder requires the slow ByT5 byte tokenizer.
 pub fn uses_byt5(dir: &Path) -> Result<bool> {
     Ok(!dir.join("tokenizer.json").exists()
@@ -113,7 +135,7 @@ pub fn load_tokenizer(dir: &Path) -> Result<Tokenizer> {
     let settings = Settings::read(dir)?;
     if settings.tokenizer_class() == Some("ByT5Tokenizer") {
         let mut tokenizer = build_byt5(&settings)?;
-        add_tokens(&mut tokenizer, dir, Kind::ByT5, &settings)?;
+        add_tokens(&mut tokenizer, Some(dir), Kind::ByT5, &settings)?;
         return Ok(tokenizer);
     }
     let has_bpe = dir.join("vocab.json").exists() && dir.join("merges.txt").exists();
@@ -150,7 +172,7 @@ pub fn load_tokenizer(dir: &Path) -> Result<Tokenizer> {
             settings.describe()
         ),
     };
-    add_tokens(&mut tokenizer, dir, kind, &settings)?;
+    add_tokens(&mut tokenizer, Some(dir), kind, &settings)?;
     Ok(tokenizer)
 }
 
@@ -268,6 +290,13 @@ impl Settings {
             tokenizer.insert(k, v);
         }
         let model = read_object(&dir.join("config.json"))?;
+        Ok(Self::from_objects(tokenizer, model))
+    }
+
+    fn from_objects(
+        mut tokenizer: serde_json::Map<String, Value>,
+        model: serde_json::Map<String, Value>,
+    ) -> Self {
         // Older ByT5 checkpoints declare the tokenizer class on the model.
         if !tokenizer.contains_key("tokenizer_class")
             && model.get("tokenizer_class").and_then(Value::as_str) == Some("ByT5Tokenizer")
@@ -278,10 +307,10 @@ impl Settings {
             .get("model_type")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        Ok(Self {
+        Self {
             tokenizer,
             model_type,
-        })
+        }
     }
 
     fn tokenizer_class(&self) -> Option<&str> {
@@ -940,7 +969,7 @@ fn read_vocab_txt(path: &Path) -> Result<HashMap<String, u32>> {
 /// `tokenizer_config.json`'s `added_tokens_decoder`, as transformers does.
 fn add_tokens(
     tokenizer: &mut Tokenizer,
-    dir: &Path,
+    dir: Option<&Path>,
     kind: Kind,
     settings: &Settings,
 ) -> Result<()> {
@@ -972,7 +1001,11 @@ fn add_tokens(
             }
         }
     }
-    for (content, id) in read_object(&dir.join("added_tokens.json"))? {
+    let added = match dir {
+        Some(dir) => read_object(&dir.join("added_tokens.json"))?,
+        None => Default::default(),
+    };
+    for (content, id) in added {
         let Some(id) = id.as_u64().map(|id| id as u32) else {
             continue;
         };

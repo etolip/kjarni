@@ -696,6 +696,55 @@ fn speaker_phonemizes_from_a_lexicon_string() {
     assert_eq!(p, "ˌI nˈɛvəɹ sˈɛd ʃi stˈOl ðə mˈʌni.");
 }
 
+/// byt5-g2p-tiny's three files from the cache, where `kjarni model
+/// download byt5-g2p-tiny` puts them.
+fn byt5_tiny() -> Option<(Vec<u8>, String, String)> {
+    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?)
+        .join(".cache/kjarni/kjarni-ai_g2p_multilingual_byT5_tiny_8_layers_100");
+    let read = |f: &str| std::fs::read(dir.join(f)).ok();
+    Some((
+        read("model.safetensors")?,
+        String::from_utf8(read("config.json")?).ok()?,
+        String::from_utf8(read("tokenizer_config.json")?).ok()?,
+    ))
+}
+
+/// Words the dictionaries lack are listed, so a page downloads byt5-g2p
+/// only when it needs it; with it loaded they are read, as natively.
+#[test]
+fn speaker_reads_missing_words_once_the_fallback_is_loaded() {
+    let (Some(mut speaker), Some((weights, config, tokenizer))) = (load_speaker(), byt5_tiny())
+    else {
+        return;
+    };
+    let text = "I asked Kjarni about Zyxtronics.";
+    assert!(
+        speaker
+            .missing_words_core("I never said she stole the money.")
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        speaker.missing_words_core(text).unwrap(),
+        ["Kjarni", "Zyxtronics"]
+    );
+    let without = speaker.phonemize_core(text).unwrap();
+    assert_eq!(without, "ˌI ˈæskt  əbˈWt .");
+
+    speaker
+        .load_fallback_core(&weights, &config, &tokenizer)
+        .unwrap();
+    // transformers gives ˈkjɑɹni and ˌzɪkˈstɹɑnɪks for these words with the
+    // authors' prompt; the G2P maps them onto Kokoro's symbols.
+    let with = speaker.phonemize_core(text).unwrap();
+    assert_eq!(with, "ˌI ˈæskt kjˈɑɹni əbˈWt zˌɪkstɹˈɑnɪks.");
+    // Loading the fallback does not change what is missing.
+    assert_eq!(
+        speaker.missing_words_core(text).unwrap(),
+        ["Kjarni", "Zyxtronics"]
+    );
+}
+
 #[test]
 fn speaker_predict_then_decode_is_speak() {
     let Some(speaker) = load_speaker() else {

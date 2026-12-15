@@ -21,6 +21,12 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg");
 const modelDir = process.env.KJARNI_KJQ_DIR;
 const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
+// Kokoro's English dictionaries and byt5-g2p-tiny, where `kjarni model
+// download kokoro` and `kjarni model download byt5-g2p-tiny` put them. The
+// fallback check is skipped without them.
+const cache = join(process.env.HOME ?? "", ".cache/kjarni");
+const lexiconDir = process.env.KJARNI_KOKORO_DIR ?? join(cache, "kjarni-ai_Kokoro-82M");
+const g2pDir = process.env.KJARNI_G2P_DIR ?? join(cache, "kjarni-ai_g2p_multilingual_byT5_tiny_8_layers_100");
 
 if (!modelDir) {
   console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
@@ -44,6 +50,8 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith("/pkg/")) file = join(pkgDir, basename(url.pathname));
   else if (url.pathname.startsWith("/models/")) file = join(modelDir, basename(url.pathname));
   else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
+  else if (url.pathname === "/lexicon/lexicon_en.json") file = join(lexiconDir, "lexicon_en.json");
+  else if (url.pathname.startsWith("/g2p/")) file = join(g2pDir, basename(url.pathname));
   else file = join(here, "harness.html");
 
   try {
@@ -87,6 +95,23 @@ try {
     // The bound the native test uses for the same comparison, end to end.
     check(k.off < 1e-4 * k.peak, `tiny Kokoro speaks "${k.phonemes}" as PyTorch does`,
       `off by ${k.off}, peak ${k.peak}`);
+  }
+  if (result.fallback) {
+    const f = result.fallback;
+    check(
+      f.missing.join(",") === "Kjarni,Zyxtronics",
+      "missingWords lists the words the dictionary lacks",
+      `got ${f.missing}`,
+    );
+    check(f.none.length === 0, "missingWords is empty when the dictionary has every word", `got ${f.none}`);
+    // What the native test pins for the same text and files.
+    check(
+      f.with === "ˌI ˈæskt kjˈɑɹni əbˈWt zˌɪkstɹˈɑnɪks.",
+      "byt5-g2p-tiny reads them as it does natively",
+      `got ${f.with}`,
+    );
+  } else {
+    console.log("  skip  byt5-g2p-tiny fallback (no lexicon_en.json or byt5-g2p-tiny in the cache)");
   }
   check(result.dim === 384, "MiniLM returns 384 dimensions", `got ${result.dim}`);
   check(result.related > 0.7, "doctor ~ physician", `cosine ${result.related.toFixed(4)}`);

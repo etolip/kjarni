@@ -748,7 +748,7 @@ typedef struct KjarniPronouncerConfig {
   enum KjarniDevice device;
   const char *cache_dir;
   /**
-   * Model name. Null for "byt5-g2p", the only one in the registry.
+   * Model name. Null for "byt5-g2p"; "byt5-g2p-tiny" is its 29 MB version.
    */
   const char *model_name;
   /**

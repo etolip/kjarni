@@ -68,10 +68,31 @@
       for (let i = 0; i < audio.length && off !== Infinity; i++) off = Math.max(off, Math.abs(audio[i] - c.audio[i]));
       return { phonemes: c.phonemes, off, peak };
     });
+
+    // Words the dictionary lacks, read by byt5-g2p-tiny, when the runner has
+    // the real dictionary and model to serve.
+    let fallback = null;
+    const lexicon = await fetch("/lexicon/lexicon_en.json");
+    const g2p = await Promise.all(
+      ["model.safetensors", "config.json", "tokenizer_config.json"].map((f) => fetch(`/g2p/${f}`)),
+    );
+    if (lexicon.ok && g2p.every((r) => r.ok)) {
+      speaker.load_lexicon(await lexicon.text(), false);
+      const text = "I asked Kjarni about Zyxtronics.";
+      const missing = speaker.missingWords(text);
+      const none = speaker.missingWords("I never said she stole the money.");
+      speaker.loadFallback(
+        new Uint8Array(await g2p[0].arrayBuffer()),
+        await g2p[1].text(),
+        await g2p[2].text(),
+      );
+      fallback = { missing, none, with: speaker.phonemize(text) };
+    }
     speaker.free();
 
     return {
       missing,
+      fallback,
       kokoro,
       dim,
       related: cosine(vec(0), vec(1)),

@@ -7,10 +7,10 @@ use kjarni_transformers::models::{ModelArchitecture, ModelType};
 use super::types::{PronouncerError, PronouncerResult};
 
 /// Validate that a model can be used for pronunciation: a grapheme-to-phoneme
-/// model, which in the registry is byt5-g2p.
+/// model, which in the registry is byt5-g2p or byt5-g2p-tiny.
 pub fn validate_for_pronunciation(model_type: ModelType) -> PronouncerResult<()> {
     match model_type {
-        ModelType::ByT5G2p => Ok(()),
+        ModelType::ByT5G2p | ModelType::ByT5G2pTiny => Ok(()),
         other => Err(PronouncerError::IncompatibleModel {
             model: other.cli_name().to_string(),
             reason: "it is not a grapheme-to-phoneme model. Use byt5-g2p.".to_string(),

@@ -14,7 +14,7 @@ use std::ptr;
 pub struct KjarniPronouncerConfig {
     pub device: KjarniDevice,
     pub cache_dir: *const c_char,
-    /// Model name. Null for "byt5-g2p", the only one in the registry.
+    /// Model name. Null for "byt5-g2p"; "byt5-g2p-tiny" is its 29 MB version.
     pub model_name: *const c_char,
     /// Folder holding a ByT5 grapheme-to-phoneme model in the Hugging Face layout,
     /// used instead of `model_name`. Null uses the registry.

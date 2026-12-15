@@ -1,14 +1,16 @@
 //! byt5-g2p as the fallback for words the dictionaries lack: CharsiuG2P's
 //! IPA, in the symbols Kokoro was trained on.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
 use anyhow::Result;
-use kjarni_transformers::common::{DecodingStrategy, GenerationConfig, HFGenerationConfig};
+use kjarni_transformers::common::{DecodingStrategy, GenerationConfig};
 use kjarni_transformers::encoder_decoder::{EncoderDecoderGenerator, EncoderDecoderLanguageModel};
-use kjarni_transformers::models::ModelType;
-use kjarni_transformers::pipeline::Seq2SeqLoader;
-use kjarni_transformers::traits::Device;
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::{
+    common::HFGenerationConfig, models::ModelType, pipeline::Seq2SeqLoader, traits::Device,
+};
 
 use super::Fallback;
 use super::lexicon::{PRIMARY, SECONDARY, is_vowel};
@@ -127,7 +129,20 @@ impl Byt5Fallback {
         })
     }
 
+    /// byt5-g2p from the bytes of its three files, on the CPU, as the browser
+    /// loads it; see [`T5Model::byt5_from_bytes`].
+    pub fn from_bytes(
+        safetensors: &[u8],
+        config_json: &str,
+        tokenizer_config_json: &str,
+        british: bool,
+    ) -> Result<Self> {
+        let model = T5Model::byt5_from_bytes(safetensors, config_json, tokenizer_config_json)?;
+        Self::new(model, british)
+    }
+
     /// byt5-g2p from a folder, such as its place in the cache, on the CPU.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_folder(dir: &std::path::Path, british: bool) -> Result<Self> {
         let model: T5Model = Seq2SeqLoader::load_from_pretrained(
             dir,
@@ -140,10 +155,16 @@ impl Byt5Fallback {
     }
 
     /// byt5-g2p from the registry, downloaded on first use, on the CPU.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn from_registry(british: bool, cache_dir: Option<PathBuf>) -> Result<Self> {
         let model =
             T5Model::from_registry(ModelType::ByT5G2p, cache_dir, Device::Cpu, None, None).await?;
         Self::new(model, british)
+    }
+
+    /// Reads words as British English, or American.
+    pub fn set_british(&mut self, british: bool) {
+        self.british = british;
     }
 
     /// The IPA byt5-g2p writes for `word`, as CharsiuG2P writes it.
