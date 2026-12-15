@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797290010929,
+  "lastUpdate": 1797325043044,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9972,6 +9972,66 @@ window.BENCHMARK_DATA = {
             "value": 27.24,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "62a9dea0bb8bef0ec1362d58107777bd4ce91358",
+          "message": "kjarni speak --gpu decodes on the GPU (#466)\n\nSpeaker built for the GPU puts Kokoro's decoder there and keeps the\nprosody predictor on the CPU. Without a GPU, building fails with\nGpuUnavailable, as the other models do. Fixes #464.",
+          "timestamp": "2026-12-15T08:27:21Z",
+          "tree_id": "434f80983bb028846b205eb52aeaa7153b737c9b",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/62a9dea0bb8bef0ec1362d58107777bd4ce91358"
+        },
+        "date": 1797325042284,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 456.11,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.011"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.36,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.003"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 440.98,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.961"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 34.65,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.584"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 550.98,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.981"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.35,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
           }
         ]
       }
