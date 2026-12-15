@@ -956,7 +956,10 @@ impl WasmProsody {
 
 #[wasm_bindgen]
 impl WasmSpeaker {
-    /// Loads Kokoro from its weights and voices, in memory.
+    /// Loads Kokoro from its weights and voices, in memory. `weights` is
+    /// `model.safetensors` with `config_json`, or `kokoro-82m.kjq` (113 MB
+    /// instead of 327), which carries its own config, so `config_json` may be
+    /// empty.
     #[wasm_bindgen]
     pub fn load(config_json: &str, weights: &[u8], voices: &[u8]) -> Result<WasmSpeaker, JsValue> {
         WasmSpeaker::load_core(config_json, weights, voices)
@@ -994,6 +997,15 @@ impl WasmSpeaker {
     #[wasm_bindgen(js_name = missingWords)]
     pub fn missing_words(&self, text: &str) -> Result<Vec<String>, JsValue> {
         self.missing_words_core(text)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Adds the voices in a safetensors file, one tensor per voice, such as
+    /// one of the `voices/*.safetensors` files beside `kokoro-82m.kjq`: a page
+    /// loads the voice it starts with and fetches others when they are chosen.
+    #[wasm_bindgen(js_name = addVoices)]
+    pub fn add_voices(&mut self, voices: &[u8]) -> Result<(), JsValue> {
+        self.add_voices_core(voices)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -1127,6 +1139,10 @@ impl WasmSpeaker {
             #[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
             gpu: Default::default(),
         })
+    }
+
+    pub fn add_voices_core(&mut self, voices: &[u8]) -> anyhow::Result<()> {
+        self.model.add_voices(voices)
     }
 
     pub fn load_lexicon_core(&mut self, lexicon_json: &str, british: bool) -> anyhow::Result<()> {

@@ -2,6 +2,16 @@
 
 ## 0.9.2
 
+- **Kokoro in 114 MB instead of 327.** `.kjq` (the `KJQ8` encoding) gains
+  two ways to store a tensor: f16, and int8 blocks over a tensor of any
+  shape, both widened to f32 when loaded. `quantize_model.py --format kokoro`
+  writes Kokoro-82M with its audio decoder in int8 and the rest in f16; it
+  sounds the same as the f32 model (the difference is about what two random
+  seeds give) and predicts the same durations. Kokoro loads it from bytes in
+  the browser or as `kokoro-82m.kjq` in a folder, and
+  `WasmSpeaker.addVoices` adds voices after loading. The f32 download and
+  everything that reads it are unchanged.
+
 - **`kjarni speak --voice` has no short form.** `-v` belonged to both
   `--voice` and the global `--verbose`; it is `--verbose` again.
 

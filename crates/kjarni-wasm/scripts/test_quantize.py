@@ -119,3 +119,69 @@ class Quantization(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Kokoro(unittest.TestCase):
+    """--format kokoro: int8 only where it is safe, f16 everywhere else."""
+
+    def _storage(self, kjq: bytes) -> dict:
+        """Each tensor's storage byte, by name."""
+        c = 4
+        def u32():
+            nonlocal c
+            v = struct.unpack_from("<I", kjq, c)[0]
+            c += 4
+            return v
+        for _ in ("config", "tokenizer"):
+            n = u32()
+            c += n
+        out = {}
+        for _ in range(u32()):
+            n = u32()
+            name = kjq[c:c + n].decode()
+            c += n
+            shape = [u32() for _ in range(u32())]
+            numel = int(np.prod(shape))
+            storage = kjq[c]
+            c += 1
+            c += numel * 2 if storage == 2 else numel // 32 * 34
+            out[name] = storage
+        self.assertEqual(c, len(kjq))
+        return out
+
+    def test_only_decoder_weights_are_block_quantised(self):
+        rng = np.random.default_rng(0)
+        weights = {
+            "decoder.module.generator.ups.0.weight_v": rng.normal(size=(64, 32, 4)),
+            "decoder.module.generator.ups.0.weight_g": rng.normal(size=(64, 1, 1)),
+            # Snake's alpha divides; an int8 zero in it would make every sample NaN.
+            "decoder.module.generator.resblocks.0.alpha1.0": rng.normal(size=(1, 64, 1)),
+            "decoder.module.F0_proj.weight": rng.normal(size=(32, 32, 1)),
+            "decoder.module.F0_proj.bias": rng.normal(size=(32,)),
+            "predictor.lstm.weight_ih_l0": rng.normal(size=(64, 32)),
+            "bert.module.embeddings.word_embeddings.weight": rng.normal(size=(32, 32)),
+        }
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            save_file({k: v.astype(np.float32) for k, v in weights.items()},
+                      str(d / "model.safetensors"))
+            save_file({"af_test": np.zeros((4, 1, 8), np.float32)},
+                      str(d / "voices.safetensors"))
+            (d / "config.json").write_text("{}")
+            out = d / "out" / "kokoro-82m.kjq"
+            out.parent.mkdir()
+            quantize_model.quantize_kokoro(d, out)
+            storage = self._storage(out.read_bytes())
+            self.assertTrue((d / "out" / "voices" / "af_test.safetensors").exists())
+            self.assertEqual(json.loads((d / "out" / "voices" / "index.json").read_text()),
+                             ["af_test"])
+
+        self.assertEqual(storage, {
+            "decoder.module.generator.ups.0.weight_v": 3,
+            "decoder.module.generator.ups.0.weight_g": 2,
+            "decoder.module.generator.resblocks.0.alpha1.0": 2,
+            "decoder.module.F0_proj.weight": 3,
+            "decoder.module.F0_proj.bias": 2,
+            "predictor.lstm.weight_ih_l0": 2,
+            "bert.module.embeddings.word_embeddings.weight": 2,
+        })

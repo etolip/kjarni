@@ -582,6 +582,10 @@ impl EnglishG2p {
 /// `lexicon_name` in config.json names, or `lexicon_en.json`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn lexicon_file(model_dir: &Path) -> Result<std::path::PathBuf> {
+    // A folder with `kokoro-82m.kjq` keeps its config inside that file.
+    if !model_dir.join("config.json").exists() {
+        return Ok(model_dir.join(DEFAULT_LEXICON));
+    }
     let config: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(model_dir.join("config.json"))
             .with_context(|| format!("reading {}/config.json", model_dir.display()))?,

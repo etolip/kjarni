@@ -18,10 +18,18 @@
 //! tensors   u32 count, then per tensor:
 //!             u32 name length + name
 //!             u32 rank + u32 per dimension
-//!             u8  quantized flag
-//!             if quantized: f32 scale + i8 per element
-//!             else:         f32 per element
+//!             u8  storage
+//!             0: f32 per element
+//!             1: KJQ1: f32 scale + i8 per element
+//!                KJQ8: BlockQ8_0 over the rows, kept quantised
+//!             2: KJQ8: f16 per element, widened to f32
+//!             3: KJQ8: BlockQ8_0 over the flattened tensor, any rank,
+//!                dequantised to f32
 //! ```
+//!
+//! Storage 2 and 3 let a model keep the layers that int8 harms in f16 and
+//! block-quantise the rest, convolutions included. Kokoro is stored this way:
+//! its duration predictor stays f16 and its audio decoder is block-quantised.
 
 use anyhow::{Result, anyhow};
 
@@ -68,6 +76,11 @@ pub struct KjqBlockTensor {
     pub shape: [usize; 2],
     /// `BlockQ8_0` bytes: an f16 scale then 32 int8 values, repeated.
     pub bytes: Vec<u8>,
+}
+
+/// Whether `data` starts like a `.kjq` file, of either encoding.
+pub fn is_kjq(data: &[u8]) -> bool {
+    matches!(data.get(0..4), Some(b"KJQ1" | b"KJQ8"))
 }
 
 fn read_u32(data: &[u8], cursor: &mut usize) -> Result<u32> {
@@ -150,10 +163,62 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
                 "truncated .kjq: tensor '{name}' has no storage flag"
             ));
         }
-        let quantized = data[cursor] != 0;
+        let storage = data[cursor];
         cursor += 1;
+        let quantized = storage != 0;
 
         let start = bytes.len();
+
+        if encoding == KjqEncoding::Kjq8 && storage >= 2 {
+            match storage {
+                2 => {
+                    let len = numel * 2;
+                    if cursor + len > data.len() {
+                        return Err(anyhow!(
+                            "truncated .kjq: tensor '{name}' needs {len} bytes of f16, {} remain",
+                            data.len() - cursor
+                        ));
+                    }
+                    bytes.reserve(numel * 4);
+                    for c in data[cursor..cursor + len].as_chunks::<2>().0 {
+                        let v = half::f16::from_le_bytes(*c).to_f32();
+                        bytes.extend_from_slice(&v.to_le_bytes());
+                    }
+                    cursor += len;
+                }
+                3 => {
+                    if !numel.is_multiple_of(32) {
+                        return Err(anyhow!(
+                            "tensor '{name}' is block-quantised but has {numel} elements, \
+                             not a multiple of 32"
+                        ));
+                    }
+                    let len = numel / 32 * 34;
+                    if cursor + len > data.len() {
+                        return Err(anyhow!(
+                            "truncated .kjq: tensor '{name}' needs {len} bytes of blocks, {} remain",
+                            data.len() - cursor
+                        ));
+                    }
+                    bytes.reserve(numel * 4);
+                    for block in data[cursor..cursor + len].chunks_exact(34) {
+                        let scale = half::f16::from_le_bytes([block[0], block[1]]).to_f32();
+                        for &q in &block[2..] {
+                            bytes.extend_from_slice(&((q as i8) as f32 * scale).to_le_bytes());
+                        }
+                    }
+                    cursor += len;
+                }
+                other => {
+                    return Err(anyhow!(
+                        "tensor '{name}' uses storage {other}, which this version of \
+                         Kjarni cannot read"
+                    ));
+                }
+            }
+            meta.push((name, shape, start, bytes.len()));
+            continue;
+        }
 
         if quantized && encoding == KjqEncoding::Kjq8 {
             // BlockQ8_0: one f16 scale plus 32 int8 values per block, copied out
@@ -254,8 +319,17 @@ mod tests {
         tokenizer: &str,
         tensors: &[(&str, Vec<usize>, TensorPayload)],
     ) -> Vec<u8> {
+        build_as(b"KJQ1", config, tokenizer, tensors)
+    }
+
+    fn build_as(
+        magic: &[u8; 4],
+        config: &str,
+        tokenizer: &str,
+        tensors: &[(&str, Vec<usize>, TensorPayload)],
+    ) -> Vec<u8> {
         let mut out = Vec::new();
-        out.extend_from_slice(b"KJQ1");
+        out.extend_from_slice(magic);
         out.extend_from_slice(&(config.len() as u32).to_le_bytes());
         out.extend_from_slice(config.as_bytes());
         out.extend_from_slice(&(tokenizer.len() as u32).to_le_bytes());
@@ -283,6 +357,22 @@ mod tests {
                         out.push(*q as u8);
                     }
                 }
+                TensorPayload::F16(v) => {
+                    out.push(2);
+                    for f in v {
+                        out.extend_from_slice(&half::f16::from_f32(*f).to_le_bytes());
+                    }
+                }
+                TensorPayload::Blocks(blocks) => {
+                    out.push(3);
+                    for (scale, values) in blocks {
+                        out.extend_from_slice(&half::f16::from_f32(*scale).to_le_bytes());
+                        for q in values {
+                            out.push(*q as u8);
+                        }
+                    }
+                }
+                TensorPayload::Storage(flag) => out.push(*flag),
             }
         }
         out
@@ -290,7 +380,84 @@ mod tests {
 
     enum TensorPayload {
         F32(Vec<f32>),
-        Q8 { scale: f32, values: Vec<i8> },
+        Q8 {
+            scale: f32,
+            values: Vec<i8>,
+        },
+        /// Storage 2.
+        F16(Vec<f32>),
+        /// Storage 3: one (scale, 32 values) per block.
+        Blocks(Vec<(f32, Vec<i8>)>),
+        /// A bare storage byte with no data after it.
+        Storage(u8),
+    }
+
+    #[test]
+    fn widens_f16_tensors_to_f32() {
+        // Each value is exact in f16, so widening must give it back exactly.
+        let values = vec![1.5f32, -2.25, 0.0, 65504.0, 0.000_061_035_156];
+        let bytes = build_as(
+            b"KJQ8",
+            "{}",
+            "{}",
+            &[("a", vec![5], TensorPayload::F16(values.clone()))],
+        );
+
+        let out = unpack(&bytes).unwrap();
+        assert_eq!(tensor_f32(&out, "a"), values);
+        assert!(out.blocks.is_empty());
+    }
+
+    #[test]
+    fn dequantises_blocks_over_a_tensor_of_any_rank() {
+        // A [2, 4, 8] convolution weight: 64 elements, two blocks, and a last
+        // dimension of 8 that the row-blocked storage would refuse.
+        let first: Vec<i8> = (0..32).map(|i| i as i8 - 16).collect();
+        let second: Vec<i8> = (0..32).map(|i| i as i8 * 4 - 64).collect();
+        let bytes = build_as(
+            b"KJQ8",
+            "{}",
+            "{}",
+            &[(
+                "conv.weight",
+                vec![2, 4, 8],
+                TensorPayload::Blocks(vec![(0.5, first.clone()), (0.25, second.clone())]),
+            )],
+        );
+
+        let out = unpack(&bytes).unwrap();
+        let st = safetensors::SafeTensors::deserialize(&out.safetensors).unwrap();
+        assert_eq!(st.tensor("conv.weight").unwrap().shape(), &[2, 4, 8]);
+        let got = tensor_f32(&out, "conv.weight");
+        assert_eq!(got[0], -8.0);
+        assert_eq!(got[31], 7.5);
+        assert_eq!(got[32], -16.0);
+        assert_eq!(got[63], 15.0);
+        assert!(out.blocks.is_empty());
+    }
+
+    #[test]
+    fn refuses_blocks_that_do_not_divide_the_tensor() {
+        let bytes = build_as(
+            b"KJQ8",
+            "{}",
+            "{}",
+            &[("odd", vec![3, 11], TensorPayload::Storage(3))],
+        );
+        let err = unpack(&bytes).unwrap_err().to_string();
+        assert!(err.contains("33 elements"), "{err}");
+    }
+
+    #[test]
+    fn refuses_a_storage_it_does_not_know() {
+        let bytes = build_as(
+            b"KJQ8",
+            "{}",
+            "{}",
+            &[("future", vec![32], TensorPayload::Storage(7))],
+        );
+        let err = unpack(&bytes).unwrap_err().to_string();
+        assert!(err.contains("storage 7"), "{err}");
     }
 
     fn tensor_f32(unpacked: &KjqUnpacked, name: &str) -> Vec<f32> {

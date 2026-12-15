@@ -30,6 +30,21 @@ use super::text_encoder::TextEncoder;
 #[cfg(not(target_arch = "wasm32"))]
 const VOICES_FILE: &str = "voices.safetensors";
 
+/// Kokoro in one `.kjq` file: f16, with the audio decoder block-quantised to
+/// int8. `quantize_model.py --kokoro` writes it.
+#[cfg(not(target_arch = "wasm32"))]
+const KJQ_FILE: &str = "kokoro-82m.kjq";
+
+/// The weights in a `.kjq` file, expanded to f32, with its config.
+fn kjq_weights(bytes: &[u8]) -> Result<ModelWeights> {
+    let unpacked = kjarni_transformers::weights::kjq::unpack(bytes)?;
+    ensure!(
+        unpacked.blocks.is_empty(),
+        "this .kjq keeps tensors quantised in memory, which Kokoro cannot use"
+    );
+    ModelWeights::from_safetensors_bytes(&unpacked.safetensors, &unpacked.config_json)
+}
+
 /// Where a voice is: a tensor of this name in a loaded set of weights, the
 /// voices file shared by every voice or a `.pt`/`.safetensors` of its own.
 #[derive(Clone)]
@@ -179,13 +194,13 @@ struct Parts {
     predictor: ProsodyPredictor,
     text_encoder: TextEncoder,
     decoder: Decoder,
-    voices: BTreeMap<String, VoiceFile>,
 }
 
 /// Kokoro-82M on the CPU.
 #[derive(Clone)]
 pub struct KokoroModel {
     inner: Arc<Parts>,
+    voices: BTreeMap<String, VoiceFile>,
 }
 
 impl KokoroModel {
@@ -196,8 +211,13 @@ impl KokoroModel {
     /// hexgrad/Kokoro-82M has them, or `.safetensors` files.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_folder(dir: &Path) -> Result<Self> {
+        let kjq = dir.join(KJQ_FILE);
         let weights = if dir.join("model.safetensors").exists() {
             ModelWeights::new(dir)?
+        } else if kjq.exists() {
+            let bytes =
+                std::fs::read(&kjq).with_context(|| format!("reading {}", kjq.display()))?;
+            kjq_weights(&bytes)?
         } else {
             let pth = std::fs::read_dir(dir)
                 .with_context(|| format!("reading {}", dir.display()))?
@@ -205,7 +225,7 @@ impl KokoroModel {
                 .find(|p| p.extension().is_some_and(|e| e == "pth"))
                 .ok_or_else(|| {
                     anyhow!(
-                        "{} has neither model.safetensors nor a .pth checkpoint",
+                        "{} has no model.safetensors, {KJQ_FILE} or .pth checkpoint",
                         dir.display()
                     )
                 })?;
@@ -242,15 +262,28 @@ impl KokoroModel {
     }
 
     /// Loads from bytes rather than a folder, for the browser: `config.json`
-    /// and `model.safetensors` as `kjarni-ai/Kokoro-82M` ships them, and the
-    /// voices file, one tensor per voice.
+    /// and `model.safetensors` as `kjarni-ai/Kokoro-82M` ships them, or
+    /// `kokoro-82m.kjq`, which carries its own config (`config_json` is then
+    /// ignored); and a voices file, one tensor per voice.
     pub fn from_bytes(config_json: &str, weights: &[u8], voices: &[u8]) -> Result<Self> {
-        let weights = ModelWeights::from_safetensors_bytes(weights, config_json)?;
+        let weights = if kjarni_transformers::weights::kjq::is_kjq(weights) {
+            kjq_weights(weights)?
+        } else {
+            ModelWeights::from_safetensors_bytes(weights, config_json)?
+        };
         let config = KokoroConfig::from_json(weights.config_json())?;
+        let mut model = Self::load(&weights, config, BTreeMap::new())?;
+        model.add_voices(voices)?;
+        Ok(model)
+    }
+
+    /// Adds the voices in a safetensors file, one tensor per voice, named by
+    /// the voice. A page can load one voice at first and fetch the others when
+    /// they are chosen.
+    pub fn add_voices(&mut self, voices: &[u8]) -> Result<()> {
         let voices_weights = ModelWeights::from_safetensors_bytes(voices, "{}")?;
-        let mut by_name = BTreeMap::new();
         for tensor in tensor_names(&voices_weights)? {
-            by_name.insert(
+            self.voices.insert(
                 tensor.clone(),
                 VoiceFile {
                     weights: voices_weights.clone(),
@@ -258,7 +291,7 @@ impl KokoroModel {
                 },
             );
         }
-        Self::load(&weights, config, by_name)
+        Ok(())
     }
 
     fn load(
@@ -298,8 +331,8 @@ impl KokoroModel {
                 predictor,
                 text_encoder,
                 decoder,
-                voices,
             }),
+            voices,
         })
     }
 
@@ -318,7 +351,7 @@ impl KokoroModel {
 
     /// The voices found beside the weights, by name.
     pub fn voices(&self) -> impl Iterator<Item = &str> {
-        self.inner.voices.keys().map(String::as_str)
+        self.voices.keys().map(String::as_str)
     }
 
     /// A voice by name, such as `af_heart`; several separated by commas are
@@ -328,15 +361,10 @@ impl KokoroModel {
             .split(',')
             .map(|n| {
                 let n = n.trim();
-                let file = self.inner.voices.get(n).ok_or_else(|| {
+                let file = self.voices.get(n).ok_or_else(|| {
                     anyhow!(
                         "no voice {n:?}; voices: {}",
-                        self.inner
-                            .voices
-                            .keys()
-                            .cloned()
-                            .collect::<Vec<_>>()
-                            .join(", ")
+                        self.voices.keys().cloned().collect::<Vec<_>>().join(", ")
                     )
                 })?;
                 read_voice(file, n)
