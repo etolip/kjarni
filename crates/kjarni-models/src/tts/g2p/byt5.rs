@@ -112,7 +112,9 @@ pub struct Byt5Fallback {
 }
 
 impl Byt5Fallback {
-    pub fn new(model: T5Model, british: bool) -> Result<Self> {
+    pub fn new(mut model: T5Model, british: bool) -> Result<Self> {
+        // As the authors prompt it: `<eng-us>: word` with no `</s>` after.
+        model.set_end_token_on_input(false);
         let mut config = model.get_generation_config_for_input("");
         config.strategy = DecodingStrategy::Greedy;
         config.no_repeat_ngram_size = 0;

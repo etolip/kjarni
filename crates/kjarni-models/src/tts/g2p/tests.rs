@@ -117,12 +117,13 @@ async fn sentences_match_misaki_with_byt5_g2p() {
 }
 
 /// byt5-g2p's words, mapped onto Kokoro's symbols, for the names misaki
-/// sends to espeak-ng.
+/// sends to espeak-ng. transformers gives `ˈkjɑɹni` and `ˈɹeɪkjəvik` for
+/// `<eng-us>: Kjarni` and `<eng-us>: Reykjavík` without `</s>`.
 #[tokio::test]
 #[ignore = "downloads byt5-g2p (1.2 GB)"]
 async fn byt5_g2p_reads_unknown_words() {
     let fallback = Byt5Fallback::from_registry(false, None).await.unwrap();
-    for (word, want) in [("Kjarni", "kjˈɑɹnɪ"), ("Reykjavík", "ɹˈAkjəvˌik")] {
+    for (word, want) in [("Kjarni", "kjˈɑɹni"), ("Reykjavík", "ɹˈAkjəvik")] {
         assert_eq!(
             fallback.phonemes(word).unwrap().as_deref(),
             Some(want),

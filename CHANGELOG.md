@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **byt5-g2p is prompted as its authors prompt it.** `kjarni pronounce`,
+  `Pronouncer` and Kokoro's reading of words its dictionaries lack ended the
+  prompt with `</s>`, which CharsiuG2P's authors leave out
+  (`add_special_tokens=False`). With it the model often added or changed a
+  sound at the end: "tomato" was `ˈtɑməˌtɔ` and is now `toʊˈmɑtoʊ`, British
+  "tomato" `tˈɒmɐtˌɒb` and now `təmˈɑːtəʊ`, Icelandic "þjóðvegur"
+  `θjouðvɛːɣʏrt` and now `θjouðvɛːɣʏr`. The output is transformers' greedy
+  output for the authors' prompt. Other T5 models still end the input with
+  `</s>`, as transformers' tokenizer does by default;
+  `EncoderDecoderLanguageModel::set_end_token_on_input` turns it off.
 - **`kjarni speak --gpu` decodes on the GPU.** `Speaker` built for the GPU
   (`.gpu()` in Rust, `device="gpu"` in the bindings, `--gpu` for `speak` and
   `serve`) puts Kokoro's decoder there and keeps the prosody predictor on

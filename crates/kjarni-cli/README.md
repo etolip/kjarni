@@ -182,7 +182,7 @@ translates, and a Whisper or Qwen3-ASR folder transcribes. Weights may be safete
 ### Word to IPA
 ```bash
 kjarni pronounce --lang eng-us barbecued       # ˈbɑɹbɪkˌjud
-kjarni pronounce --lang ice þjóðvegur          # θjouðvɛːɣʏrt
+kjarni pronounce --lang ice þjóðvegur          # θjouðvɛːɣʏr
 ```
 
 `byt5-g2p` is CharsiuG2P's model for about 100 languages, and `--lang` takes its
@@ -192,8 +192,8 @@ angle brackets. Decoding is greedy, so the IPA is what transformers gives with o
 ### Several words
 ```bash
 kjarni pronounce -q --lang eng-us tomato library
-# tomato	ˈtɑməˌtɔ
-# library	ˈɫaɪbɹɛɹi
+# tomato	toʊˈmɑtoʊ
+# library	ˈɫaɪbɹɛˌɹi
 cat words.txt | kjarni pronounce -q --lang ger --format jsonl
 ```
 

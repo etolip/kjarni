@@ -222,6 +222,12 @@ pub trait GpuEncoderDecoderOps: Send + Sync {
 
 #[async_trait]
 pub trait EncoderDecoderLanguageModel: EncoderLanguageModel {
+    /// Whether [`Self::encode_input`] ends the input with the end-of-text
+    /// token, as transformers' tokenizer does by default. Some models were
+    /// trained without it: CharsiuG2P's authors tokenize with
+    /// `add_special_tokens=False`. Models that always add it ignore this.
+    fn set_end_token_on_input(&mut self, _on: bool) {}
+
     fn encode_input(&self, text: &str) -> Result<Vec<u32>> {
         self.tokenizer()
             .encode(text, true)

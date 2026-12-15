@@ -1,38 +1,39 @@
 use super::*;
 
-/// transformers 4.57.3 (torch 2.9.1) on kjarni-ai/g2p_multilingual_byT5_small_100 at
-/// 7b8f0762: `generate()` with `num_beams=1, do_sample=False, max_length=512` on
-/// `<lang>: word`, decoded with `skip_special_tokens=True`. None of these reaches
-/// the length bound.
+/// transformers 5.27.1 (torch 2.15.0) on kjarni-ai/g2p_multilingual_byT5_small_100 at
+/// 7b8f0762: `<lang>: word` tokenized with `add_special_tokens=False`, as the
+/// CharsiuG2P authors do, then `generate()` with `num_beams=1, do_sample=False,
+/// max_length=512`, decoded with `skip_special_tokens=True`. None of these
+/// reaches the length bound.
 mod expected {
     pub const CASES: &[(&str, &str, &str)] = &[
         ("eng-us", "barbecued", "ˈbɑɹbɪkˌjud"),
-        ("eng-us", "library", "ˈɫaɪbɹɛɹi"),
+        ("eng-us", "library", "ˈɫaɪbɹɛˌɹi"),
         ("eng-us", "pronunciation", "pɹoʊˌnənsiˈeɪʃən"),
-        ("eng-us", "tomato", "ˈtɑməˌtɔ"),
-        ("eng-uk", "tomato", "tˈɒmɐtˌɒb"),
-        ("ice", "þjóðvegur", "θjouðvɛːɣʏrt"),
-        ("ice", "Reykjavík", "reiːcaviːcɪ"),
+        ("eng-us", "tomato", "toʊˈmɑtoʊ"),
+        ("eng-uk", "tomato", "təmˈɑːtəʊ"),
+        ("ice", "þjóðvegur", "θjouðvɛːɣʏr"),
+        ("ice", "Reykjavík", "reiːcaviːk"),
         ("ice", "Eyjafjallajökull", "eiːjafjatlajœːkʏtl"),
         ("ger", "Straße", "ˈʃtɾɑːzə"),
         ("ger", "Eichhörnchen", "ˈaeçœɾnçən"),
-        ("fra", "grenouille", "gʁənuje"),
-        ("spa", "ferrocarril", "ferokarill"),
+        ("fra", "grenouille", "gʁənuj"),
+        ("spa", "ferrocarril", "ferokaril"),
         ("dut", "gezellig", "ɣəzɛləx"),
         ("pol", "źdźbło", "ʑd͡ʑbwɔ"),
-        ("rus", "здравствуйте", "zdrastvʊjtʲɪ"),
+        ("rus", "здравствуйте", "zdrastvʊjtʲe"),
     ];
 
-    /// The longest output of these, 62 bytes from 34.
+    /// The longest output of these, 64 bytes from 34.
     pub const LONG_WORD: (&str, &str) = (
         "supercalifragilisticexpialidocious",
-        "ˌsupɝˌkæɫəˌfɹædʒəˌɫɪstɪsəkspiəɫɪˈdoʊʃəs",
+        "ˌsupɝˌkæɫəˌfɹædʒəˌɫɪstɪˌsɛkspiəɫɪˈdoʊʃəs",
     );
 
     /// How many tokens transformers' output for `LONG_WORD` takes, the decoder's
-    /// start token and the end token included, and for "a", the most for its length.
-    pub const LONG_WORD_TOKENS: usize = 64;
-    pub const A_TOKENS: usize = 12;
+    /// start token and the end token included, and for "a".
+    pub const LONG_WORD_TOKENS: usize = 66;
+    pub const A_TOKENS: usize = 7;
 }
 
 mod validation_tests {
@@ -181,7 +182,7 @@ mod byt5_g2p_tests {
         let ipa = p.pronounce_batch(&words, "<eng-us>").await.unwrap();
         assert_eq!(
             ipa,
-            ["ˈbɑɹbɪkˌjud", "ˈɫaɪbɹɛɹi", "pɹoʊˌnənsiˈeɪʃən", "ˈtɑməˌtɔ"]
+            ["ˈbɑɹbɪkˌjud", "ˈɫaɪbɹɛˌɹi", "pɹoʊˌnənsiˈeɪʃən", "toʊˈmɑtoʊ"]
         );
         assert!(p.pronounce_batch(&[], "eng-us").await.unwrap().is_empty());
         assert!(matches!(
@@ -208,7 +209,7 @@ mod byt5_g2p_tests {
         assert!(p.model_type().is_none());
         assert_eq!(
             p.pronounce("þjóðvegur", "ice").await.unwrap(),
-            "θjouðvɛːɣʏrt"
+            "θjouðvɛːɣʏr"
         );
     }
 }

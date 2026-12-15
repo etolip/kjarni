@@ -42,6 +42,9 @@ use kjarni_transformers::{
 pub struct T5Model {
     tokenizer: Tokenizer,
     uses_byt5: bool,
+    /// Whether the input ends with `</s>`; see
+    /// [`EncoderDecoderLanguageModel::set_end_token_on_input`].
+    end_token_on_input: bool,
     config: Arc<T5Config>,
     pub pipeline: EncoderDecoderPipeline,
     generation_config: HFGenerationConfig,
@@ -144,6 +147,7 @@ impl EncoderDecoderModelFactory for T5Model {
             pipeline,
             tokenizer,
             uses_byt5: false,
+            end_token_on_input: true,
             config,
             generation_config,
         }
@@ -487,13 +491,21 @@ impl GpuEncoderDecoderOps for T5Model {
 
 #[async_trait]
 impl EncoderDecoderLanguageModel for T5Model {
+    fn set_end_token_on_input(&mut self, on: bool) {
+        self.end_token_on_input = on;
+    }
+
     fn encode_input(&self, text: &str) -> Result<Vec<u32>> {
         let byt5 = self.uses_byt5;
+        let eos = self.end_token_on_input;
         // The ByT5 post-processor appends </s> unconditionally. Add it only
-        // if the input does not already end with that token.
-        let encoded = self.tokenizer.encode(text, !byt5).map_err(|e| anyhow!(e))?;
+        // if asked and the input does not already end with that token.
+        let encoded = self
+            .tokenizer
+            .encode(text, eos && !byt5)
+            .map_err(|e| anyhow!(e))?;
         let mut ids = encoded.get_ids().to_vec();
-        if byt5 && ids.last() != Some(&1) {
+        if eos && byt5 && ids.last() != Some(&1) {
             ids.push(1);
         }
         Ok(ids)

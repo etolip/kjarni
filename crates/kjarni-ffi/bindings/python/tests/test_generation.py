@@ -112,7 +112,7 @@ class PronouncerTest(unittest.TestCase):
     def test_a_batch_is_each_word_alone(self):
         self.assertEqual(
             self.pronouncer.pronounce_batch(["þjóðvegur", "Reykjavík"], "ice"),
-            ["θjouðvɛːɣʏrt", "reiːcaviːcɪ"])
+            ["θjouðvɛːɣʏr", "reiːcaviːk"])
         self.assertEqual(self.pronouncer.pronounce_batch([], "ice"), [])
 
     def test_an_empty_language_is_invalid_config(self):

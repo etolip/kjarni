@@ -76,6 +76,10 @@ impl Pronouncer {
             .device(builder.device)
             .download_policy(builder.download_policy)
             .with_overrides(overrides);
+        // The authors prompt with `<eng-us>: word` and no `</s>` after it;
+        // with one, the model often adds a sound at the end ("Whisper"
+        // becomes `ˈwɪspɝz`).
+        gen_builder.end_token_on_input = false;
 
         if let Some(path) = builder.model_path {
             gen_builder = gen_builder.model_path(path);
@@ -158,7 +162,7 @@ impl Pronouncer {
 
 /// The most tokens to generate for `word`, the decoder's start token included.
 /// ByT5 reads and writes bytes, and IPA takes up to about twice a word's bytes
-/// (62 for the 34 of "supercalifragilisticexpialidocious"); four times plus 32
+/// (64 for the 34 of "supercalifragilisticexpialidocious"); four times plus 32
 /// leaves room for a short word's stress marks and long vowels, and still stops
 /// a run that does not end.
 pub(crate) fn max_length(word: &str) -> usize {

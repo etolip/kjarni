@@ -110,19 +110,19 @@ mod tests {
 
     #[test]
     fn text_of_several_words_puts_each_beside_its_word() {
-        let ipa = ["ˈtɑməˌtɔ".to_string(), "ˈɫaɪbɹɛɹi".to_string()];
+        let ipa = ["toʊˈmɑtoʊ".to_string(), "ˈɫaɪbɹɛˌɹi".to_string()];
         let out = format_results(&["tomato", "library"], &ipa, "eng-us", "text").unwrap();
-        assert_eq!(out, "tomato\tˈtɑməˌtɔ\nlibrary\tˈɫaɪbɹɛɹi\n");
+        assert_eq!(out, "tomato\ttoʊˈmɑtoʊ\nlibrary\tˈɫaɪbɹɛˌɹi\n");
     }
 
     #[test]
     fn json_of_one_word_is_an_object_and_jsonl_a_line_each() {
-        let ipa = ["θjouðvɛːɣʏrt".to_string()];
+        let ipa = ["θjouðvɛːɣʏr".to_string()];
         let out = format_results(&["þjóðvegur"], &ipa, "ice", "json").unwrap();
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert_eq!(
             v,
-            json!({"word": "þjóðvegur", "language": "ice", "ipa": "θjouðvɛːɣʏrt"})
+            json!({"word": "þjóðvegur", "language": "ice", "ipa": "θjouðvɛːɣʏr"})
         );
 
         let ipa = ["a".to_string(), "b".to_string()];

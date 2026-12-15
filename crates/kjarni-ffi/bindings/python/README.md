@@ -182,7 +182,7 @@ from kjarni import Pronouncer
 
 p = Pronouncer()  # byt5-g2p, CharsiuG2P's model for about 100 languages
 print(p.pronounce("barbecued", "eng-us"))                  # ˈbɑɹbɪkˌjud
-print(p.pronounce_batch(["þjóðvegur", "Reykjavík"], "ice"))  # ['θjouðvɛːɣʏrt', 'reiːcaviːcɪ']
+print(p.pronounce_batch(["þjóðvegur", "Reykjavík"], "ice"))  # ['θjouðvɛːɣʏr', 'reiːcaviːk']
 ```
 
 The language is a CharsiuG2P code, such as `eng-us`, `eng-uk`, `ice`, `ger`, `fra`
