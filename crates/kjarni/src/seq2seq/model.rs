@@ -61,6 +61,10 @@ pub struct Seq2SeqGenerator {
     /// User-provided overrides (only what the user explicitly set).
     user_overrides: Seq2SeqOverrides,
 
+    /// Start from the task's settings rather than `generate()`'s: set by the
+    /// Summarizer and the Translator.
+    task_defaults: bool,
+
     /// Device the model is running on.
     device: Device,
 
@@ -230,6 +234,7 @@ impl Seq2SeqGenerator {
             model_name,
             architecture,
             user_overrides: builder.overrides,
+            task_defaults: false,
             device,
             context,
         })
@@ -312,17 +317,7 @@ impl Seq2SeqGenerator {
     ) -> Seq2SeqResult<String> {
         let merged = self.user_overrides.merge(runtime_overrides);
 
-        // If no overrides, pass None - let model use its defaults
-        let config = if merged.is_empty() {
-            None
-        } else {
-            let mut cfg = self
-                .encoder_decoder
-                .model
-                .get_generation_config_for_input(input);
-            apply_overrides(&mut cfg, &merged);
-            Some(cfg)
-        };
+        let config = self.config_for(input, &merged);
 
         debug!(
             "Generate: input_len={} chars, config={}",
@@ -362,17 +357,7 @@ impl Seq2SeqGenerator {
     {
         let merged = self.user_overrides.merge(&runtime_overrides);
 
-        // If no overrides, pass None - let model use its defaults
-        let config = if merged.is_empty() {
-            None
-        } else {
-            let mut cfg = self
-                .encoder_decoder
-                .model
-                .get_generation_config_for_input(input);
-            apply_overrides(&mut cfg, &merged);
-            Some(cfg)
-        };
+        let config = self.config_for(input, &merged);
 
         debug!(
             "Stream: input_len={} chars, config={}",
@@ -424,6 +409,27 @@ impl Seq2SeqGenerator {
         let inner_stream = self.stream(input).await?;
         let mapped = inner_stream.map(|result| result.map(|token| token.text));
         Ok(Box::pin(mapped))
+    }
+
+    /// The settings for `input`: `None` lets the model use its own, which are
+    /// transformers' `generate()` defaults.
+    fn config_for(&self, input: &str, overrides: &Seq2SeqOverrides) -> Option<GenerationConfig> {
+        if overrides.is_empty() && !self.task_defaults {
+            return None;
+        }
+        let model = &self.encoder_decoder.model;
+        let mut cfg = if self.task_defaults {
+            model.get_task_generation_config(input)
+        } else {
+            model.get_generation_config_for_input(input)
+        };
+        apply_overrides(&mut cfg, overrides);
+        Some(cfg)
+    }
+
+    /// Start from the task's settings, as a summarizer or translator should.
+    pub(crate) fn use_task_defaults(&mut self) {
+        self.task_defaults = true;
     }
 
     /// Get the model's default generation config.

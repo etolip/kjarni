@@ -594,10 +594,14 @@ impl EncoderDecoderLanguageModel for T5Model {
         self.tokenizer.decode(ids, true).map_err(|e| anyhow!(e))
     }
 
-    /// Get generation config for a specific input (auto-detects task)
-    fn get_generation_config_for_input(&self, input: &str) -> GenerationConfig {
-        let task = T5Task::from_input(input);
-        self.get_generation_config_for_task(&task)
+    /// What transformers' `generate()` uses: `generation_config.json`, and
+    /// transformers' own defaults for what it leaves out.
+    fn get_generation_config_for_input(&self, _input: &str) -> GenerationConfig {
+        self.get_default_generation_config()
+    }
+
+    fn get_task_generation_config(&self, input: &str) -> GenerationConfig {
+        self.get_generation_config_for_task(&T5Task::from_input(input))
     }
     fn encoder_decoder_cpu_ops(&self) -> Option<&dyn CpuEncoderDecoderOps> {
         if self.pipeline.cpu_decoder().is_some() {
@@ -620,44 +624,7 @@ impl EncoderDecoderLanguageModel for T5Model {
     }
 
     fn get_default_generation_config(&self) -> GenerationConfig {
-        // Try to load from task specific params
-        if let Some(params) = &self.config.task_specific_params
-            && let Some(summary) = &params.summarization
-        {
-            return GenerationConfig {
-                max_length: summary.max_length,
-                min_length: summary.min_length,
-                no_repeat_ngram_size: summary.no_repeat_ngram_size,
-                repetition_penalty: 1.0,
-                max_new_tokens: None,
-                add_bos_token: false,
-                strategy: DecodingStrategy::BeamSearch(BeamSearchParams {
-                    num_beams: summary.num_beams,
-                    length_penalty: summary.length_penalty,
-                    early_stopping: summary.early_stopping,
-                }),
-                speculation: None,
-                constraint: None,
-                seed: None,
-            };
-        }
-
-        // T5 Safe Defaults
-        GenerationConfig {
-            max_length: 512,
-            min_length: 0,
-            no_repeat_ngram_size: 3,
-            repetition_penalty: 1.0,
-            max_new_tokens: None,
-            add_bos_token: false,
-            strategy: DecodingStrategy::BeamSearch(BeamSearchParams {
-                num_beams: 4,
-                length_penalty: 1.0, // T5 typically uses 1.0
-                early_stopping: true,
-            }),
-            speculation: None,
-            constraint: None,
-            seed: None,
-        }
+        self.generation_config
+            .to_generation_config(&ModelGenerationDefaults::transformers())
     }
 }

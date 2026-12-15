@@ -2,7 +2,7 @@
 "model": "opus-mt-en-zh",
 "task": "translation",
 "repo": "kjarni-ai/opus-mt-en-zh",
-"commit": "80054d75f468e5a523d64088390fd00723eb599b",
+"commit": "4d9bf093d1b37a6f5194124ae0e2f2544041a032",
 "weights_sha256": "ff99aaf052d1db882cfbc1dc8dba7d0978a30b128409721a6f8b979532893034",
 "transformers": "4.57.3",
 "torch": "2.9.1+cu128",
@@ -81,6 +81,55 @@
 ],
 "default": "Kjarni在自己的电脑上运行语言模型。",
 "greedy": "Kjarni在自己的电脑上运行语言模型。"
+},
+{
+"text": "The meeting is moved to Thursday at ten.",
+"ids": [
+5,
+26,
+197,
+32,
+8697,
+9,
+7394,
+48,
+6646,
+6,
+0
+],
+"default": "会议提前到星期四10点举行。",
+"greedy": "会议提前到星期四十点举行"
+},
+{
+"text": "Äpfel and naïve café prices in the montaña rose 10%.",
+"ids": [
+5,
+8,
+62843,
+2146,
+594,
+2577,
+7,
+30246,
+32200,
+411,
+56847,
+1062,
+5046,
+11,
+3,
+40425,
+4960,
+12021,
+88,
+7476,
+470,
+1003,
+6,
+0
+],
+"default": "蒙塔尼亚咖啡店价格上涨了10%。",
+"greedy": "蒙塔尼亚咖啡店的价钱上涨10%,"
 }
 ]
 }

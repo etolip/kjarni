@@ -10,7 +10,7 @@ use kjarni_transformers::{
     cache::{Cache, CpuBeamKVCache},
     common::{
         BeamSearchParams, DecodingStrategy, GenerationConfig, HFGenerationConfig,
-        HFGenerationDefaults,
+        HFGenerationDefaults, ModelGenerationDefaults,
     },
     cpu::{
         encoder::{CpuEncoderOps, GpuEncoderOps, prelude::*, traits::CpuEncoder},
@@ -520,23 +520,17 @@ impl EncoderDecoderLanguageModel for BartModel {
     }
 
     fn get_default_generation_config(&self) -> GenerationConfig {
+        // What the model's generation_config.json says. Registry downloads do
+        // not include it, so what is missing is what every opus-mt
+        // generation_config.json sets: four beams, as long as the model reads.
         if self.config.is_marian() {
-            return GenerationConfig {
-                max_length: self.config.max_position_embeddings,
-                min_length: 0,
-                no_repeat_ngram_size: 0,
-                repetition_penalty: 1.0,
-                max_new_tokens: None,
-                add_bos_token: false,
-                strategy: DecodingStrategy::BeamSearch(BeamSearchParams {
+            return self
+                .generation_config
+                .to_generation_config(&ModelGenerationDefaults {
+                    max_length: self.config.max_position_embeddings,
                     num_beams: 4,
-                    length_penalty: 1.0,
-                    early_stopping: false,
-                }),
-                speculation: None,
-                constraint: None,
-                seed: None,
-            };
+                    add_bos_token: false,
+                });
         }
 
         // Try to load from task specific params in config

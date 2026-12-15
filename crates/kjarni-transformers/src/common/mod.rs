@@ -300,6 +300,16 @@ impl Default for ModelGenerationDefaults {
 }
 
 impl ModelGenerationDefaults {
+    /// What transformers' `generate()` uses for a setting
+    /// `generation_config.json` leaves out: greedy, up to 20 tokens.
+    pub fn transformers() -> Self {
+        Self {
+            max_length: 20,
+            num_beams: 1,
+            add_bos_token: false,
+        }
+    }
+
     pub fn for_t5() -> Self {
         Self {
             max_length: 512,

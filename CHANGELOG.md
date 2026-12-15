@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.3
+
+- **Text-to-text generation with no settings now does what transformers'
+  `generate()` does** (#340): the settings in the model's
+  `generation_config.json`, and transformers' own defaults for what it leaves
+  out. For flan-t5 and ByT5 that is greedy decoding up to 20 tokens, where
+  Kjarni used four beams up to 512, so `Seq2SeqGenerator` output for them
+  changes. Pass `num_beams` and `max_length` for longer output. The
+  summarizer and translator keep their task settings (a T5 summary still
+  uses the model's summarization settings), so their output does not change.
+- **Marian tokenizers split text as `MarianTokenizer` does** (#382). A
+  character the source language's SentencePiece model lacks, such as `ñ` in
+  English text, is now read the way SentencePiece reads it, instead of
+  letting the target language's whole-word pieces in. The tokenizers of
+  opus-mt-en-de, de-en, en-es and en-zh on Hugging Face are rebuilt; one case
+  still differs, a run of two or more such characters that the vocabulary
+  does not have, where `MarianTokenizer` gives `<unk>`.
+- The parity references for the translation models gain sentences with words
+  from another language, and the test checks the encoder's input ids against
+  `MarianTokenizer`'s, and the #392 sentence.
+
 ## 0.9.2
 
 - **Kokoro in 114 MB instead of 327.** `.kjq` (the `KJQ8` encoding) gains

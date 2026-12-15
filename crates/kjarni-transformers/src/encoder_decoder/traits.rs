@@ -258,6 +258,14 @@ pub trait EncoderDecoderLanguageModel: EncoderLanguageModel {
         self.get_default_generation_config()
     }
 
+    /// The settings a task API (summarize, translate) uses for `input` when
+    /// it is given none. T5 reads the task from the prompt and takes that
+    /// task's settings from `task_specific_params`, as transformers'
+    /// pipelines do; `generate()` itself ignores them.
+    fn get_task_generation_config(&self, input: &str) -> GenerationConfig {
+        self.get_generation_config_for_input(input)
+    }
+
     /// Changes one row of raw logits before they are normalized into log-probabilities.
     fn adjust_logits(&self, _logits: &mut ndarray::ArrayViewMut1<'_, f32>) {}
 }
