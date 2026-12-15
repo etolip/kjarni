@@ -452,7 +452,18 @@ fn closed_tag(w: &str) -> Option<&'static str> {
 /// participle), capitals, and digits. `known` says whether the dictionary
 /// spells a word, full stop and all.
 pub fn tokenize(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<Token> {
+    tokenize_at(text, known, &[]).0
+}
+
+/// [`tokenize`] with a token also ending at each byte offset in `breaks`,
+/// and each token's byte range in `text`.
+pub fn tokenize_at(
+    text: &str,
+    known: &dyn Fn(&str) -> bool,
+    breaks: &[usize],
+) -> (Vec<Token>, Vec<std::ops::Range<usize>>) {
     let mut tokens: Vec<Token> = Vec::new();
+    let mut spans: Vec<std::ops::Range<usize>> = Vec::new();
     let mut punct: Vec<bool> = Vec::new();
     let chunks: Vec<(usize, &str)> = text
         .split_whitespace()
@@ -460,12 +471,31 @@ pub fn tokenize(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<Token> {
         .collect();
     for &(at, chunk) in &chunks {
         let followed = text[at + chunk.len()..].starts_with(char::is_whitespace);
-        let pieces = split_chunk(chunk, known);
-        let last = pieces.len() - 1;
-        for (i, (piece, tag)) in pieces.into_iter().enumerate() {
-            let ws = if i == last && followed { " " } else { "" };
-            punct.push(tag.is_some());
-            tokens.push(Token::new(&piece, tag.unwrap_or(""), ws));
+        let mut cuts: Vec<usize> = breaks
+            .iter()
+            .filter(|&&b| b > at && b < at + chunk.len())
+            .map(|&b| b - at)
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        cuts.push(chunk.len());
+        let mut from = 0;
+        for (k, &to) in cuts.iter().enumerate() {
+            let pieces = split_chunk(&chunk[from..to], known);
+            let last = pieces.len() - 1;
+            let mut start = at + from;
+            for (i, (piece, tag)) in pieces.into_iter().enumerate() {
+                let ws = if k + 1 == cuts.len() && i == last && followed {
+                    " "
+                } else {
+                    ""
+                };
+                punct.push(tag.is_some());
+                spans.push(start..start + piece.len());
+                start += piece.len();
+                tokens.push(Token::new(&piece, tag.unwrap_or(""), ws));
+            }
+            from = to;
         }
     }
 
@@ -587,7 +617,7 @@ pub fn tokenize(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<Token> {
             t.tag = tag;
         }
     }
-    tokens
+    (tokens, spans)
 }
 
 #[cfg(test)]

@@ -27,6 +27,8 @@ pub struct SpeakerBuilder {
     pub(crate) cache_dir: Option<PathBuf>,
     pub(crate) download_policy: DownloadPolicy,
     pub(crate) quiet: bool,
+    pub(crate) lexicons: Vec<PathBuf>,
+    pub(crate) words: Vec<(String, String)>,
 }
 
 impl SpeakerBuilder {
@@ -43,7 +45,24 @@ impl SpeakerBuilder {
             cache_dir: None,
             download_policy: DownloadPolicy::default(),
             quiet: false,
+            lexicons: Vec::new(),
+            words: Vec::new(),
         }
+    }
+
+    /// Read the words in a dictionary file as it says, ahead of the built-in
+    /// dictionaries: one word per line, then `/phonemes/` or another
+    /// spelling. See [`Speaker::load_lexicon`].
+    pub fn lexicon(mut self, path: impl Into<PathBuf>) -> Self {
+        self.lexicons.push(path.into());
+        self
+    }
+
+    /// Read `word` as `how` says: `/phonemes/`, such as `/kjˈɑɹni/`, or
+    /// another spelling, such as `kyarnee`. See [`Speaker::pronounce`].
+    pub fn pronounce(mut self, word: impl Into<String>, how: impl Into<String>) -> Self {
+        self.words.push((word.into(), how.into()));
+        self
     }
 
     /// Load Kokoro from a folder instead of the registry: hexgrad/Kokoro-82M

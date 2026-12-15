@@ -244,6 +244,8 @@ var (
 	_speakerSpeakPhonemesSym uintptr
 	_speakerStreamSym        uintptr
 	_speakerPhonemesSym      uintptr
+	_speakerPronounceSym     uintptr
+	_speakerLoadLexiconSym   uintptr
 	_speakerVoicesSym        uintptr
 	_speakerSampleRateSym    uintptr
 	_audioFreeSym            uintptr
@@ -532,6 +534,8 @@ func initFFI() error {
 	_speakerSpeakPhonemesSym, _ = symbol(handle, "kjarni_speaker_speak_phonemes")
 	_speakerStreamSym, _ = symbol(handle, "kjarni_speaker_stream")
 	_speakerPhonemesSym, _ = symbol(handle, "kjarni_speaker_phonemes")
+	_speakerPronounceSym, _ = symbol(handle, "kjarni_speaker_pronounce")
+	_speakerLoadLexiconSym, _ = symbol(handle, "kjarni_speaker_load_lexicon")
 	_speakerVoicesSym, _ = symbol(handle, "kjarni_speaker_voices")
 	_speakerSampleRateSym, _ = symbol(handle, "kjarni_speaker_sample_rate")
 	_audioFreeSym, _ = symbol(handle, "kjarni_audio_free")

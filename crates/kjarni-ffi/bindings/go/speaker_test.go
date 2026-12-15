@@ -134,6 +134,51 @@ func TestSpeakerRefusesBadInput(t *testing.T) {
 	}
 }
 
+func TestSpeakerPronunciationsAreChecked(t *testing.T) {
+	s, err := tinySpeaker(t, "tiny_a")
+	if err != nil {
+		t.Fatalf("NewSpeaker: %v", err)
+	}
+	defer s.Close()
+	if err := s.Pronounce("Kjarni", "/kjˈɑɹni/"); err != nil {
+		t.Fatalf("Pronounce: %v", err)
+	}
+	err = s.Pronounce("Kjarni", "/kjˈɑɹnʏ/")
+	wantErrorCode(t, err, ErrInvalidConfig)
+	err = s.LoadLexicon(filepath.Join(t.TempDir(), "missing.txt"))
+	wantErrorCode(t, err, ErrInvalidConfig)
+}
+
+func TestSpeakerReadsWordsAsGiven(t *testing.T) {
+	requireSpeaker(t)
+	if ok, _ := IsModelDownloaded("kokoro-82m"); !ok {
+		t.Skip("skipping: kokoro-82m is not downloaded")
+	}
+	file := filepath.Join(t.TempDir(), "names.txt")
+	if err := os.WriteFile(file, []byte("# names\nKokoro  /kˈOkəɹO/\nNguyen  win\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSpeaker("", WithFallback(false), WithQuiet(true))
+	if err != nil {
+		t.Fatalf("NewSpeaker: %v", err)
+	}
+	defer s.Close()
+	if err := s.LoadLexicon(file); err != nil {
+		t.Fatalf("LoadLexicon: %v", err)
+	}
+	if err := s.Pronounce("Kjarni", "/kjˈɑɹni/"); err != nil {
+		t.Fatalf("Pronounce: %v", err)
+	}
+	for text, want := range map[string]string{
+		"Kokoro's voice reads Kjarni and Nguyen.": "kˈOkəɹOz vˈYs ɹˈidz kjˈɑɹni ænd wˈɪn.",
+		"I [read](+2) about [Kokoro](/kˈOkəɹO/).": "ˌI ɹˈɛd əbˈWt kˈOkəɹO.",
+	} {
+		if p, err := s.Phonemes(text, ""); err != nil || p != want {
+			t.Errorf("Phonemes(%q) = %q, %v; want %q", text, p, err, want)
+		}
+	}
+}
+
 func TestSpeakerKokoro82m(t *testing.T) {
 	requireSpeaker(t)
 	if ok, _ := IsModelDownloaded("kokoro-82m"); !ok {

@@ -234,6 +234,20 @@ impl Lexicon {
         self.british
     }
 
+    /// `word` read as `phonemes`, ahead of the dictionaries, under its
+    /// capitalised or lower-case form too as the dictionaries have theirs.
+    pub fn insert(&mut self, word: &str, phonemes: &str) {
+        let entry = Entry::Plain(phonemes.to_string());
+        if word.chars().count() > 1 {
+            if is_lower(word) {
+                self.golds.insert(capitalize(word), entry.clone());
+            } else if word == capitalize(&lower(word)) {
+                self.golds.insert(lower(word), entry.clone());
+            }
+        }
+        self.golds.insert(word.to_string(), entry);
+    }
+
     pub fn in_gold(&self, word: &str) -> bool {
         self.golds.contains_key(word)
     }

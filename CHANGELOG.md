@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Say a word the way you want it said.** Text to speech reads misaki's
+  markup where a word is used: `[Kokoro](/kˈOkəɹO/)` for its phonemes,
+  `[read](+2)` or `[really](-0.5)` for more or less stress, and
+  `[1984](#a#)` for number flags, as misaki reads them (checked against
+  misaki 0.9.4 in American and British English). A dictionary file, one word
+  per line then `/phonemes/` or another spelling (`Kjarni /kjˈɑɹni/`,
+  `Nguyen win`), goes ahead of the built-in dictionaries and is found as
+  their words are, with `'s` and other endings: `kjarni speak --lexicon
+  names.txt`, `SpeakerBuilder::lexicon` and `pronounce`, `Speaker::pronounce`
+  and `load_lexicon`, `kjarni_speaker_pronounce` and
+  `kjarni_speaker_load_lexicon` in C, and `pronounce` and `load_lexicon` (or
+  `Pronounce` and `LoadLexicon`) in Python, C#, Go and C++. Phonemes with a
+  symbol Kokoro has no sound for are refused with a message naming it, as
+  the new `SpeakerError::Pronunciation`. Fixes #450.
+
 - **Kokoro in the browser reads words its dictionaries lack.**
   `WasmSpeaker.missingWords(text)` lists them, and
   `WasmSpeaker.loadFallback(weights, config, tokenizerConfig)` loads byt5-g2p

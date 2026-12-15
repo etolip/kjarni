@@ -153,6 +153,7 @@ fn error_code(e: &SpeakerError) -> KjarniErrorCode {
         | SpeakerError::InvalidSpeed(_)
         | SpeakerError::EmptyText
         | SpeakerError::NoDictionaries(_)
+        | SpeakerError::Pronunciation(_)
         | SpeakerError::Io(_) => KjarniErrorCode::InvalidConfig,
         SpeakerError::Kjarni(e) => kjarni_error_code(e),
         SpeakerError::Synthesis(_) => KjarniErrorCode::InferenceFailed,
@@ -470,6 +471,81 @@ pub unsafe extern "C" fn kjarni_speaker_phonemes(
                         *out = owned_c_string(&phonemes);
                         KjarniErrorCode::Ok
                     }
+                    Err(e) => fail(e),
+                }
+            }
+        },
+    )
+}
+
+/// Read `word` as `how` says, ahead of the built-in dictionaries: phonemes
+/// between slashes, such as "/kjˈɑɹni/", or another spelling, such as
+/// "kyarnee". The word is found as dictionary words are, capitalised or not
+/// and with endings such as "'s". Phonemes with a symbol Kokoro has no sound
+/// for give `KJARNI_ERROR_INVALID_CONFIG`.
+///
+/// Text can also give a pronunciation where a word is used:
+/// "[Kjarni](/kjˈɑɹni/)", or "[read](+2)" for more stress.
+///
+/// # Safety
+///
+/// - `speaker` must be a live handle that no other thread is using.
+/// - `word` and `how` must be nul-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_speaker_pronounce(
+    speaker: *mut KjarniSpeaker,
+    word: *const c_char,
+    how: *const c_char,
+) -> KjarniErrorCode {
+    crate::panic::guard(
+        "kjarni_speaker_pronounce",
+        KjarniErrorCode::Panic,
+        || -> KjarniErrorCode {
+            unsafe {
+                if speaker.is_null() || word.is_null() || how.is_null() {
+                    return KjarniErrorCode::NullPointer;
+                }
+                let (word, how) =
+                    match (CStr::from_ptr(word).to_str(), CStr::from_ptr(how).to_str()) {
+                        (Ok(w), Ok(h)) => (w, h),
+                        _ => return KjarniErrorCode::InvalidUtf8,
+                    };
+                match (*speaker).inner.pronounce(word, how) {
+                    Ok(()) => KjarniErrorCode::Ok,
+                    Err(e) => fail(e),
+                }
+            }
+        },
+    )
+}
+
+/// `kjarni_speaker_pronounce` for each word in a dictionary file: one word
+/// per line, then "/phonemes/" or another spelling; a line starting with "#"
+/// is skipped. A file that cannot be read, or a line that cannot be used,
+/// gives `KJARNI_ERROR_INVALID_CONFIG` and adds none of the file's words.
+///
+/// # Safety
+///
+/// - `speaker` must be a live handle that no other thread is using.
+/// - `path` must be a nul-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_speaker_load_lexicon(
+    speaker: *mut KjarniSpeaker,
+    path: *const c_char,
+) -> KjarniErrorCode {
+    crate::panic::guard(
+        "kjarni_speaker_load_lexicon",
+        KjarniErrorCode::Panic,
+        || -> KjarniErrorCode {
+            unsafe {
+                if speaker.is_null() || path.is_null() {
+                    return KjarniErrorCode::NullPointer;
+                }
+                let Ok(path) = CStr::from_ptr(path).to_str() else {
+                    return KjarniErrorCode::InvalidUtf8;
+                };
+                match (*speaker).inner.load_lexicon(path) {
+                    Ok(()) => KjarniErrorCode::Ok,
                     Err(e) => fail(e),
                 }
             }
@@ -1023,6 +1099,68 @@ mod tests {
                 crate::callback::kjarni_cancel_token_free(token);
                 kjarni_speaker_free(s);
             }
+        }
+    }
+
+    #[test]
+    fn pronunciations_are_checked() {
+        unsafe {
+            let path = tiny();
+            let s = tiny_speaker(&path);
+            assert_eq!(
+                kjarni_speaker_pronounce(s, c"Kjarni".as_ptr(), c"/kjˈɑɹni/".as_ptr()),
+                KjarniErrorCode::Ok
+            );
+            assert_eq!(
+                kjarni_speaker_pronounce(s, c"Kjarni".as_ptr(), c"/kjˈɑɹnʏ/".as_ptr()),
+                KjarniErrorCode::InvalidConfig
+            );
+            let msg = CStr::from_ptr(crate::error::kjarni_last_error_message());
+            assert!(msg.to_str().unwrap().contains("'ʏ'"), "{msg:?}");
+            assert_eq!(
+                kjarni_speaker_pronounce(s, ptr::null(), c"win".as_ptr()),
+                KjarniErrorCode::NullPointer
+            );
+            assert_eq!(
+                kjarni_speaker_pronounce(ptr::null_mut(), c"a".as_ptr(), c"b".as_ptr()),
+                KjarniErrorCode::NullPointer
+            );
+
+            let dir =
+                std::env::temp_dir().join(format!("kjarni-ffi-lexicon-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("names.txt");
+            std::fs::write(&file, "Kjarni /kjˈɑɹni/\nNguyen win\n").unwrap();
+            let c = CString::new(file.to_str().unwrap()).unwrap();
+            assert_eq!(
+                kjarni_speaker_load_lexicon(s, c.as_ptr()),
+                KjarniErrorCode::Ok
+            );
+            std::fs::write(&file, "Kjarni\n").unwrap();
+            assert_eq!(
+                kjarni_speaker_load_lexicon(s, c.as_ptr()),
+                KjarniErrorCode::InvalidConfig
+            );
+            std::fs::remove_file(&file).unwrap();
+            std::fs::remove_dir(&dir).unwrap();
+            assert_eq!(
+                kjarni_speaker_load_lexicon(s, c.as_ptr()),
+                KjarniErrorCode::InvalidConfig
+            );
+            assert_eq!(
+                kjarni_speaker_load_lexicon(s, ptr::null()),
+                KjarniErrorCode::NullPointer
+            );
+            // Phonemes are still spoken after all of it.
+            let mut audio = KjarniAudio::empty();
+            let opts = kjarni_speak_options_default();
+            assert_eq!(
+                kjarni_speaker_speak_phonemes(s, c"həlˈO.".as_ptr(), &opts, &mut audio),
+                KjarniErrorCode::Ok
+            );
+            assert!(audio.len > 0);
+            kjarni_audio_free(audio);
+            kjarni_speaker_free(s);
         }
     }
 }

@@ -226,6 +226,31 @@ namespace Kjarni
             return Native.TakeString(result);
         }
 
+        /// <summary>
+        /// Read <paramref name="word"/> as <paramref name="how"/> says, ahead of the built-in
+        /// dictionaries: phonemes between slashes, such as <c>/kjˈɑɹni/</c>, or another spelling,
+        /// such as <c>kyarnee</c>. The word is found as dictionary words are, capitalised or not and
+        /// with endings such as <c>'s</c>. Phonemes with a symbol Kokoro has no sound for throw.
+        /// Text can also give a pronunciation where a word is used: <c>[Kjarni](/kjˈɑɹni/)</c>, or
+        /// <c>[read](+2)</c> for more stress.
+        /// </summary>
+        public void Pronounce(string word, string how)
+        {
+            ThrowIfDisposed();
+            Native.CheckError(Native.kjarni_speaker_pronounce(_handle, word, how));
+        }
+
+        /// <summary>
+        /// <see cref="Pronounce"/> for each word in a dictionary file: one word per line, then
+        /// <c>/phonemes/</c> or another spelling; a line starting with <c>#</c> is skipped. A bad
+        /// line adds none of the file's words.
+        /// </summary>
+        public void LoadLexicon(string path)
+        {
+            ThrowIfDisposed();
+            Native.CheckError(Native.kjarni_speaker_load_lexicon(_handle, path));
+        }
+
         /// <summary>The voices, by name: "af_heart", "bm_george" and the rest.</summary>
         public IReadOnlyList<string> Voices
         {

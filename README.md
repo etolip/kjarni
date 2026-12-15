@@ -465,6 +465,8 @@ speaker.Speak("Hello from Kjarni.").Save("hello.wav");
 ```bash
 kjarni speak "Hello from Kjarni." -o hello.wav
 kjarni speak --voice bm_george "Good afternoon."         # plays aloud
+kjarni speak "Say [Kokoro](/kˈOkəɹO/) right."            # a word's phonemes, inline
+kjarni speak --lexicon names.txt "Kjarni meets Nguyen."  # lines like: Kjarni /kjˈɑɹni/
 ```
 
 ### From the command line

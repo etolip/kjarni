@@ -1,0 +1,138 @@
+{
+ "misaki": "0.9.4",
+ "spacy": "3.8.21",
+ "markup": [
+  {
+   "text": "[Misaki](/misˈɑki/) is a G2P engine designed for [Kokoro](/kˈOkəɹO/) models.",
+   "us": "misˈɑki ɪz ɐ ʤˈitəpˈi ˈɛnʤən dəzˈInd fɔɹ kˈOkəɹO mˈɑdᵊlz.",
+   "gb": "misˈɑki ɪz ɐ ʤˈiːtəpˈiː ˈɛnʤɪn dɪzˈInd fɔː kˈOkəɹO mˈɒdᵊlz."
+  },
+  {
+   "text": "I [read](+2) it yesterday.",
+   "us": "ˌI ɹˈɛd ɪt jˈɛstəɹdˌA.",
+   "gb": "ˌI ɹˈɛd ɪt jˈɛstədA."
+  },
+  {
+   "text": "I [read](-1) it yesterday.",
+   "us": "ˌI ɹˌɛd ɪt jˈɛstəɹdˌA.",
+   "gb": "ˌI ɹˌɛd ɪt jˈɛstədA."
+  },
+  {
+   "text": "This is [really](+2) good.",
+   "us": "ðˌɪs ɪz ɹˈiᵊli ɡˈʊd.",
+   "gb": "ðˌɪs ɪz ɹˈɪəli ɡˈʊd."
+  },
+  {
+   "text": "This is [really](0.5) good.",
+   "us": "ðˌɪs ɪz ɹˈiᵊli ɡˈʊd.",
+   "gb": "ðˌɪs ɪz ɹˈɪəli ɡˈʊd."
+  },
+  {
+   "text": "This is [really](-0.5) good.",
+   "us": "ðˌɪs ɪz ɹˌiᵊli ɡˈʊd.",
+   "gb": "ðˌɪs ɪz ɹˌɪəli ɡˈʊd."
+  },
+  {
+   "text": "This is [really](-2) good.",
+   "us": "ðˌɪs ɪz ɹiᵊli ɡˈʊd.",
+   "gb": "ðˌɪs ɪz ɹɪəli ɡˈʊd."
+  },
+  {
+   "text": "This is [really](0) good.",
+   "us": "ðˌɪs ɪz ɹˌiᵊli ɡˈʊd.",
+   "gb": "ðˌɪs ɪz ɹˌɪəli ɡˈʊd."
+  },
+  {
+   "text": "It is [important](-1) to [listen](+1).",
+   "us": "ˌɪt ɪz ɪmpˌɔɹtᵊnt tə lˈɪsᵊn.",
+   "gb": "ˌɪt ɪz ɪmpˌɔːtᵊnt tə lˈɪsᵊn."
+  },
+  {
+   "text": "Call [New York](/nˌu jˈɔɹk/) now.",
+   "us": "kˈɔl nˌu jˈɔɹk nˈW.",
+   "gb": "kˈɔːl nˌu jˈɔɹk nˈW."
+  },
+  {
+   "text": "[Kjarni](/kjˈɑɹni/)'s engine runs locally.",
+   "us": "kjˈɑɹnis ˈɛnʤən ɹˈʌnz lˈOkəli.",
+   "gb": "kjˈɑɹnis ˈɛnʤɪn ɹˈʌnz lˈQkəli."
+  },
+  {
+   "text": "The year [1984](#a#) was cold.",
+   "us": "ðə jˈɪɹ nˌIntˈin ˈATi fˈɔɹ wʌz kˈOld.",
+   "gb": "ðə jˈɪə nˌIntˈiːn ˈAti fˈɔː wɒz kˈQld."
+  },
+  {
+   "text": "It costs [1984](#n#) dollars.",
+   "us": "ˌɪt kˈɔsts nˌIntˈin ˈATi fˈɔɹ dˈɑləɹz.",
+   "gb": "ˌɪt kˈɒsts nˌIntˈiːn ˈAti fˈɔː dˈɒləz."
+  },
+  {
+   "text": "Room [101](#r#) is down the hall.",
+   "us": "ɹˈum wˈʌn hˈʌndɹəd wˈʌn ɪz dˌWn ðə hˈɔl.",
+   "gb": "ɹˈuːm wˈʌn hˈʌndɹəd wˈʌn ɪz dˌWn ðə hˈɔːl."
+  },
+  {
+   "text": "Plain text with [a link](https://example.com) in it.",
+   "us": "plˈAn tˈɛkst wɪð ɐ lˈɪŋk ɪn ɪt.",
+   "gb": "plˈAn tˈɛkst wɪð ɐ lˈɪŋk ɪn ɪt."
+  },
+  {
+   "text": "An [empty]() feature.",
+   "us": "ɐn ˈɛmpti fˈiʧəɹ.",
+   "gb": "ɐn ˈɛmpti fˈiːʧə."
+  },
+  {
+   "text": "Ask [Dr. Okafor](/dˈɑktəɹ oʊkˈɑfɔɹ/) about it.",
+   "us": "ˈæsk dˈɑktəɹ oʊkˈɑfɔɹ əbˈWt ɪt.",
+   "gb": "ˈɑːsk dˈɑktəɹ oʊkˈɑfɔɹ əbˈWt ɪt."
+  },
+  {
+   "text": "[Hello](/həlˈO/), [world](/wˈɜɹld/)!",
+   "us": "həlˈO, wˈɜɹld!",
+   "gb": "həlˈO, wˈɜɹld!"
+  },
+  {
+   "text": "We [record](+2) the [record](-1).",
+   "us": "wˌi ɹəkˈɔɹd ðə ɹˌɛkəɹd.",
+   "gb": "wˌiː ɹɪkˈɔːd ðə ɹˌɛkɔːd."
+  },
+  {
+   "text": "  [Leading](/lˈidɪŋ/) spaces are dropped.",
+   "us": "lˈidɪŋ spˈAsᵻz ɑɹ dɹˈɑpt.",
+   "gb": "lˈidɪŋ spˈAsɪz ɑː dɹˈɒpt."
+  },
+  {
+   "text": "A [silent]() word and a [quiet](//) one.",
+   "us": "ɐ sˈIlənt wˈɜɹd ænd ɐ  wˈʌn.",
+   "gb": "ɐ sˈIlənt wˈɜːd and ɐ  wˈʌn."
+  }
+ ],
+ "words": {
+  "Kjarni": "kjˈɑɹni",
+  "tomato": "təmˈɑtO",
+  "Okafor": "Okˈɑfɔɹ"
+ },
+ "with_words": [
+  {
+   "text": "Kjarni runs on your own machine.",
+   "us": "kjˈɑɹni ɹˈʌnz ˌɔn jʊɹ ˈOn məʃˈin.",
+   "gb": "kjˈɑɹni ɹˈʌnz ˌɒn jɔː ˈQn məʃˈiːn."
+  },
+  {
+   "text": "Kjarni's engine is written in Rust.",
+   "us": "kjˈɑɹniz ˈɛnʤən ɪz ɹˈɪtn ɪn ɹˈʌst.",
+   "gb": "kjˈɑɹniz ˈɛnʤɪn ɪz ɹˈɪtᵊn ɪn ɹˈʌst."
+  },
+  {
+   "text": "I grew tomatoes and one tomato.",
+   "us": "ˌI ɡɹˈu təmˈATOz ænd wˈʌn təmˈɑtO.",
+   "gb": "ˌI ɡɹˈuː təmˈɑːtQz and wˈʌn təmˈɑtO."
+  },
+  {
+   "text": "Ask Okafor and Okafor's team.",
+   "us": "ˈæsk Okˈɑfɔɹ ænd Okˈɑfɔɹz tˈim.",
+   "gb": "ˈɑːsk Okˈɑfɔɹ and Okˈɑfɔɹz tˈiːm."
+  }
+ ]
+}

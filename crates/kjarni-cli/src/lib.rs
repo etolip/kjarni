@@ -398,6 +398,13 @@ pub enum Commands {
         #[arg(long)]
         no_fallback: bool,
 
+        /// Read words as a file says, ahead of the built-in dictionaries: one
+        /// per line, then /phonemes/ or another spelling ("Kjarni /kjˈɑɹni/",
+        /// "Nguyen win"). Can be given more than once. Text can also say it
+        /// where a word is used: [Kjarni](/kjˈɑɹni/)
+        #[arg(long, value_name = "FILE")]
+        lexicon: Vec<String>,
+
         /// Decode on the GPU
         #[arg(long)]
         gpu: bool,

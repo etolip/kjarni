@@ -1874,6 +1874,25 @@ public:
         return detail::adopt(out);
     }
 
+    /// Read `word` as `how` says, ahead of the built-in dictionaries: phonemes
+    /// between slashes, such as "/kjˈɑɹni/", or another spelling, such as
+    /// "kyarnee". The word is found as dictionary words are, capitalised or not
+    /// and with endings such as "'s". Phonemes with a symbol Kokoro has no
+    /// sound for are an invalid config. Text can also give a pronunciation
+    /// where a word is used: "[Kjarni](/kjˈɑɹni/)", or "[read](+2)" for more
+    /// stress. Not while another thread uses the speaker.
+    [[nodiscard]] Result<void> pronounce(std::string_view word, std::string_view how) {
+        const std::string w{word}, h{how};
+        return detail::check(kjarni_speaker_pronounce(handle_.get(), w.c_str(), h.c_str()));
+    }
+
+    /// `pronounce` for each word in a dictionary file: one word per line, then
+    /// "/phonemes/" or another spelling; a line starting with "#" is skipped. A
+    /// bad line adds none of the file's words.
+    [[nodiscard]] Result<void> load_lexicon(const std::string& path) {
+        return detail::check(kjarni_speaker_load_lexicon(handle_.get(), path.c_str()));
+    }
+
     /// The speaker's voices, by name: "af_heart", "bm_george" and the rest.
     [[nodiscard]] Result<std::vector<std::string>> voices() const {
         detail::Owning<KjarniStringArray, kjarni_string_array_free> out;

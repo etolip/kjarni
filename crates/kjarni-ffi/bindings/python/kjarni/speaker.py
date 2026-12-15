@@ -63,6 +63,10 @@ _lib.kjarni_speaker_stream.argtypes = [
     c_void_p, c_char_p, POINTER(KjarniSpeakOptions), _SPEECH_FN, c_void_p, c_void_p]
 _lib.kjarni_speaker_phonemes.restype = c_int
 _lib.kjarni_speaker_phonemes.argtypes = [c_void_p, c_char_p, c_char_p, POINTER(c_void_p)]
+_lib.kjarni_speaker_pronounce.restype = c_int
+_lib.kjarni_speaker_pronounce.argtypes = [c_void_p, c_char_p, c_char_p]
+_lib.kjarni_speaker_load_lexicon.restype = c_int
+_lib.kjarni_speaker_load_lexicon.argtypes = [c_void_p, c_char_p]
 _lib.kjarni_speaker_voices.restype = c_int
 _lib.kjarni_speaker_voices.argtypes = [c_void_p, POINTER(KjarniStringArray)]
 _lib.kjarni_speaker_sample_rate.restype = c_uint32
@@ -151,6 +155,7 @@ class Speaker:
         model_path: Optional[Union[str, os.PathLike]] = None,
         fallback: bool = True,
         seed: int = 0,
+        lexicon: Optional[Union[str, os.PathLike]] = None,
     ):
         """Load Kokoro, downloading it on first use.
 
@@ -170,6 +175,8 @@ class Speaker:
                 left out.
             seed: The seed of the noise the voice is made from. The same seed,
                 text and voice give the same audio.
+            lexicon: A dictionary file of words to read as it says; see
+                `load_lexicon`.
         """
         if not 0 <= seed < 2**64:
             raise ValueError("seed must be between 0 and 2**64 - 1")
@@ -188,6 +195,32 @@ class Speaker:
 
         self._handle = c_void_p()
         check_error(_lib.kjarni_speaker_new(byref(config), byref(self._handle)))
+        if lexicon is not None:
+            self.load_lexicon(lexicon)
+
+    def pronounce(self, word: str, how: str) -> None:
+        """Read `word` as `how` says, ahead of the built-in dictionaries:
+        phonemes between slashes, such as "/kjˈɑɹni/", or another spelling,
+        such as "kyarnee". The word is found as dictionary words are,
+        capitalised or not and with endings such as "'s". Phonemes with a
+        symbol Kokoro has no sound for raise KjarniException.
+
+        Text can also give a pronunciation where a word is used:
+        "[Kjarni](/kjˈɑɹni/)", or "[read](+2)" for more stress.
+        """
+        check_error(_lib.kjarni_speaker_pronounce(
+            self._handle, word.encode("utf-8"), how.encode("utf-8")))
+
+    def load_lexicon(self, path: Union[str, os.PathLike]) -> None:
+        """`pronounce` for each word in a dictionary file: one word per line,
+        then "/phonemes/" or another spelling; a line starting with "#" is
+        skipped. A bad line adds none of the file's words.
+
+            Kjarni   /kjˈɑɹni/
+            Nguyen   win
+        """
+        check_error(_lib.kjarni_speaker_load_lexicon(
+            self._handle, os.fspath(path).encode("utf-8")))
 
     def __del__(self):
         if getattr(self, "_handle", None):
