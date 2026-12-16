@@ -165,6 +165,10 @@ pub struct Qwen3_5Config {
     pub bos_token_id: Option<u32>,
     pub pad_token_id: Option<u32>,
     pub tie_word_embeddings: bool,
+    /// The output head when it is a classifier rather than a vocabulary
+    /// projection: `score.weight` in a token-classification checkpoint, such
+    /// as Qwen3-ForcedAligner's.
+    pub classifier_head: Option<String>,
     /// Where the decoder's tensors start: `model.language_model.` in a multimodal
     /// checkpoint, `model.` in a text-only one.
     pub prefix: String,
@@ -194,7 +198,11 @@ impl Qwen3_5Config {
         } else {
             "model."
         };
-        Ok(Arc::new(Self::from_json(weights.config_json(), prefix)?))
+        let mut config = Self::from_json(weights.config_json(), prefix)?;
+        if !weights.contains("lm_head.weight") && weights.contains("score.weight") {
+            config.classifier_head = Some("score.weight".to_string());
+        }
+        Ok(Arc::new(config))
     }
 
     pub fn from_json(json: &str, prefix: &str) -> Result<Self> {
@@ -344,6 +352,7 @@ impl Qwen3_5Config {
             bos_token_id: text.bos_token_id,
             pad_token_id: text.pad_token_id,
             tie_word_embeddings,
+            classifier_head: None,
             prefix: prefix.to_string(),
             llama_cpp_layout: false,
             attention_gate,
@@ -473,6 +482,7 @@ impl Qwen3_5Config {
             pad_token_id: loader.get_u32("tokenizer.ggml.padding_token_id"),
             // `output.weight` is absent when the head shares the embedding.
             tie_word_embeddings: !weights.contains("lm_head.weight"),
+            classifier_head: None,
             prefix: "model.".to_string(),
             llama_cpp_layout: true,
             attention_gate: true,
@@ -548,10 +558,10 @@ impl ModelConfig for Qwen3_5Config {
         let embed = self.tensor("embed_tokens.weight");
         ModelLayout {
             token_embedding: embed.clone(),
-            lm_head: if self.tie_word_embeddings {
-                embed
-            } else {
-                "lm_head.weight".to_string()
+            lm_head: match &self.classifier_head {
+                Some(head) => head.clone(),
+                None if self.tie_word_embeddings => embed,
+                None => "lm_head.weight".to_string(),
             },
             encoder: None,
             decoder: Some(DecoderLayout {

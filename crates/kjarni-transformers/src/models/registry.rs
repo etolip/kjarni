@@ -69,6 +69,10 @@ pub enum ModelArchitecture {
     /// to eight speakers.
     NemotronDiarization,
 
+    /// Qwen3-ForcedAligner: Qwen3-ASR's network with a head that gives, for a
+    /// transcript and its audio, when each word starts and ends.
+    Qwen3ForcedAligner,
+
     /// Kokoro text to speech: StyleTTS 2 with an iSTFTNet vocoder, from IPA
     /// phonemes and a voice.
     Kokoro,
@@ -103,6 +107,7 @@ impl ModelArchitecture {
             Self::Qwen3Asr => "Qwen3-ASR",
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
+            Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
             Self::Kokoro => "Kokoro (TTS)",
         }
     }
@@ -126,6 +131,7 @@ impl ModelArchitecture {
             | Self::Marian
             | Self::Whisper
             | Self::Qwen3Asr
+            | Self::Qwen3ForcedAligner
             | Self::KyutaiStt
             | Self::Kokoro => "encoder-decoder",
         }
@@ -176,6 +182,9 @@ pub enum ModelTask {
 
     /// Who speaks when in a recording.
     SpeakerDiarization,
+
+    /// When each word of a known transcript is spoken.
+    ForcedAlignment,
 
     /// Text (as phonemes) to speech.
     TextToSpeech,
@@ -247,6 +256,7 @@ pub enum ModelType {
     Qwen3Asr1_7B,
     KyutaiStt1bEnFr,
     NemotronDiarization,
+    Qwen3ForcedAligner0_6B,
     Kokoro82M,
     DistilGpt2,
     Gpt2,
@@ -409,6 +419,7 @@ impl ModelType {
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
+            Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
             Self::Kokoro82M => "kokoro-82m",
 
             // Legacy
@@ -427,6 +438,7 @@ impl ModelType {
         "Generation (Decoder)",
         "Seq2Seq",
         "Speaker Diarization",
+        "Forced Alignment",
         "Text to Speech",
         "Embedding",
         "Image Embedding",
@@ -450,6 +462,8 @@ impl ModelType {
 
             // Audio in, speaker labels out
             ModelTask::SpeakerDiarization => "Speaker Diarization",
+
+            ModelTask::ForcedAlignment => "Forced Alignment",
 
             ModelTask::TextToSpeech => "Text to Speech",
 
@@ -1333,6 +1347,23 @@ impl ModelType {
                 params_millions: 100,
             },
 
+            Self::Qwen3ForcedAligner0_6B => ModelInfo {
+                architecture: ModelArchitecture::Qwen3ForcedAligner,
+                task: ModelTask::ForcedAlignment,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3-ForcedAligner-0.6B/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/Qwen3-ForcedAligner-0.6B/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3-ForcedAligner-0.6B/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Qwen3-ForcedAligner 0.6B: when each word of a transcript is spoken, in 11 languages. Times Qwen3-ASR's words.",
+                size_mb: 1835,
+                params_millions: 918,
+            },
+
             Self::Kokoro82M => ModelInfo {
                 architecture: ModelArchitecture::Kokoro,
                 task: ModelTask::TextToSpeech,
@@ -1530,6 +1561,9 @@ impl ModelType {
             "nemotron-diarization" | "nemotron-3-diarization" | "nvidia/nemotron-3-diarization" => {
                 Some(Self::NemotronDiarization)
             }
+            "qwen3-forced-aligner-0.6b"
+            | "qwen/qwen3-forcedaligner-0.6b"
+            | "qwen/qwen3-forcedaligner-0.6b-hf" => Some(Self::Qwen3ForcedAligner0_6B),
             "kokoro-82m" | "kokoro" | "hexgrad/kokoro-82m" => Some(Self::Kokoro82M),
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
@@ -1612,6 +1646,7 @@ impl ModelType {
             Self::WhisperLargeV3 => "openai_whisper-large-v3".to_string(),
             Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
             Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
+            Self::Qwen3ForcedAligner0_6B => "Qwen_Qwen3-ForcedAligner-0.6B-hf".to_string(),
             Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
             Self::Gpt2 => "gpt2_resolve".to_string(),
             Self::ClipVitBase32 => "laion_CLIP-ViT-B-32-laion2B-s34B-b79K".to_string(),
@@ -2656,6 +2691,10 @@ mod tests {
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
+            (
+                "qwen3-forced-aligner-0.6b",
+                "Qwen_Qwen3-ForcedAligner-0.6B-hf",
+            ),
             ("kokoro-82m", "kjarni-ai_Kokoro-82M"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),

@@ -14,6 +14,7 @@
 //! println!("{}", result.text);
 //! ```
 
+mod aligner;
 mod builder;
 mod kyutai_engine;
 mod live;
@@ -29,6 +30,7 @@ mod windowed;
 mod tests;
 
 // Re-exports
+pub use aligner::Aligner;
 pub use builder::TranscriberBuilder;
 /// File extensions the transcriber reads.
 pub use kjarni_transformers::audio::AUDIO_EXTENSIONS;

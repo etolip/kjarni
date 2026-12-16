@@ -27,6 +27,7 @@ anyhow = { workspace = true }
 serde = { workspace = true }
 toml = "0.8.10"
 serde_json = { workspace = true }
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 safetensors = { workspace = true }
 ndarray = { workspace = true }
 rand = { workspace = true }

@@ -273,6 +273,10 @@ async fn run(
         true => Some(app.models.diarizer().await?),
         false => None,
     };
+    let aligner = match (words || speakers) && transcriber.needs_aligner() {
+        true => Some(app.models.aligner().await?),
+        false => None,
+    };
     // Translation is always into English; a language names the speech.
     let language = language.as_deref().map(str::trim).filter(|l| !l.is_empty());
     let job = transcriber
@@ -281,6 +285,7 @@ async fn run(
         .with_prompt(prompt.as_deref())
         .map_err(|e| ApiError::invalid("prompt", e.to_string()))?
         .with_word_timestamps(words)
+        .with_aligner(aligner.as_deref())
         .with_speakers(diarizer.as_deref(), max_speakers)
         .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?;
 

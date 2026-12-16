@@ -6,7 +6,7 @@ use futures::Stream;
 use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE};
 use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
 use kjarni_models::models::qwen3_asr::{
-    AsrOptions, LANGUAGES, Qwen3AsrModel, language_name, split_at_pauses,
+    AsrOptions, LANGUAGES, Qwen3AsrModel, Qwen3ForcedAligner, language_name, split_at_pauses,
 };
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_models::models::whisper::{
@@ -27,7 +27,7 @@ use super::windowed;
 const QWEN_PIECE_SECS: usize = 60;
 const QWEN_SEARCH_SECS: usize = 10;
 /// With timestamps asked for, each piece is a segment, so the pieces are cut
-/// shorter: Qwen3-ASR does not time its words, and these are its timestamps.
+/// shorter, as a subtitle's length.
 const QWEN_TIMED_PIECE_SECS: usize = 15;
 const QWEN_TIMED_SEARCH_SECS: usize = 5;
 
@@ -170,6 +170,8 @@ pub struct Transcriber {
     word_timestamps: bool,
     /// Says who speaks, with `TranscriberBuilder::speakers`.
     diarizer: Option<Arc<NemotronDiarizer>>,
+    /// Times Qwen3-ASR's words, with word times or speakers.
+    aligner: Option<Arc<Qwen3ForcedAligner>>,
     /// The most speakers a transcript names, with `TranscriberBuilder::max_speakers`.
     max_speakers: Option<usize>,
     /// Names and terms to expect, with `TranscriberBuilder::prompt`.
@@ -228,6 +230,7 @@ impl Transcriber {
             timestamps,
             word_timestamps,
             diarizer,
+            aligner: None,
             max_speakers,
             prompt,
             carry_prompt: false,
@@ -264,6 +267,7 @@ impl Transcriber {
             timestamps: timestamps || self.diarizer.is_some(),
             word_timestamps: self.word_timestamps,
             diarizer: self.diarizer.clone(),
+            aligner: self.aligner.clone(),
             max_speakers: self.max_speakers,
             prompt: self.prompt.clone(),
             carry_prompt: self.carry_prompt,
@@ -272,6 +276,20 @@ impl Transcriber {
             quiet: self.quiet,
             progress_callback: None,
         })
+    }
+
+    /// This transcriber timing Qwen3-ASR's words with `aligner`, which the
+    /// builder loads itself for word times or speakers. Whisper and Kyutai
+    /// time their own words and do not use it.
+    pub fn with_aligner(mut self, aligner: Option<&super::Aligner>) -> Self {
+        self.aligner = aligner.map(|a| a.model.clone());
+        self
+    }
+
+    /// Whether this transcriber needs an [`Aligner`](super::Aligner) to time
+    /// words: a Qwen3-ASR one that has none yet.
+    pub fn needs_aligner(&self) -> bool {
+        matches!(self.model, Engine::Qwen3Asr(_)) && self.aligner.is_none()
     }
 
     /// This transcriber with each word timed (`true`), or with the word times
@@ -574,8 +592,10 @@ impl Transcriber {
     }
 
     /// Transcribes with Qwen3-ASR: each piece of a long recording on its own,
-    /// one segment per piece. The model does not time its words, so the
-    /// segments' times are where the audio was cut.
+    /// one segment per piece, lasting from where the audio was cut to the
+    /// next cut. With word times, Qwen3-ForcedAligner times each piece's
+    /// words where it knows the language, and the segment then runs from its
+    /// first word to its last.
     fn transcribe_qwen(
         &self,
         model: &Qwen3AsrModel,
@@ -604,16 +624,39 @@ impl Transcriber {
                 .transcribe(&samples[piece.clone()], &options)
                 .map_err(TranscriberError::TranscriptionFailed)?;
             if detected.is_none() {
-                detected = out.language;
+                detected = out.language.clone();
             }
-            if !out.text.is_empty() {
-                segments.push(TranscriptionSegment {
-                    start: piece.start as f32 / rate,
-                    end: piece.end as f32 / rate,
-                    text: out.text,
-                    ..Default::default()
-                });
+            if out.text.is_empty() {
+                continue;
             }
+            let mut segment = TranscriptionSegment {
+                start: piece.start as f32 / rate,
+                end: piece.end as f32 / rate,
+                text: out.text,
+                ..Default::default()
+            };
+            if self.word_timestamps
+                && let Some(aligner) = &self.aligner
+            {
+                let language = self
+                    .language
+                    .as_deref()
+                    .and_then(language_name)
+                    .or(out.language.as_deref());
+                let timed = super::aligner::time_words(
+                    aligner,
+                    &samples[piece.clone()],
+                    &segment.text,
+                    language,
+                    segment.start,
+                )?;
+                if let Some(words) = timed.filter(|w| !w.is_empty()) {
+                    segment.start = words[0].start;
+                    segment.end = words[words.len() - 1].end.max(segment.start);
+                    segment.words = words;
+                }
+            }
+            segments.push(segment);
         }
         self.report(control, TranscriptionStage::Stitching, 0, 0, None)?;
 
