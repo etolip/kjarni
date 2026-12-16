@@ -1809,3 +1809,42 @@ async fn tensor_core_gemm_speed() -> Result<()> {
     }
     Ok(())
 }
+
+/// One row against f32 weights, as a float decoder's step runs every linear: either
+/// side of the width where it moves to the wide kernel, an inner size that no
+/// thread count divides, and more outputs than one grid row holds.
+#[tokio::test]
+#[ignore = "GPU required"]
+async fn f32_single_row_matches_cpu() -> Result<()> {
+    let context = WgpuContext::new().await?;
+    let linear = GpuLinearLayer::new(&context);
+    for (n, k) in [
+        (127, 768),
+        (128, 768),
+        (768, 100),
+        (3072, 768),
+        (70_000, 64),
+    ] {
+        let weights =
+            Array2::from_shape_fn((n, k), |(r, c)| ((r * 13 + c * 5) % 89) as f32 / 44.0 - 1.0);
+        let input = Array2::from_shape_fn((1, k), |(_, c)| ((c * 7) % 31) as f32 / 15.0 - 1.0);
+        let w = GpuTensor::from_ndarray(&context, &weights)?;
+        let gpu_in = GpuTensor::from_ndarray(&context, &input)?;
+        let out = GpuTensor::uninitialized(&context, vec![1, n], DType::F32, "o");
+        let mut enc = crate::gpu::GpuEncoder::from_encoder(
+            context.device.create_command_encoder(&Default::default()),
+        );
+        linear.encode(&mut enc, &gpu_in, &w, &out);
+        context.queue.submit(std::iter::once(enc.finish()));
+        let (got, _) = read_gpu_tensor_to_vec::<f32>(&out).await?;
+
+        let expected = input.dot(&weights.t());
+        for (col, (a, b)) in got.iter().zip(expected.iter()).enumerate() {
+            assert!(
+                (a - b).abs() < 1e-3,
+                "n={n} k={k} column {col}: {a} against {b}"
+            );
+        }
+    }
+    Ok(())
+}

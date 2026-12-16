@@ -14,6 +14,12 @@
   desktop they come about 3 seconds behind the speech on its GPU and 6 on
   its CPU, and Qwen3-ASR 0.6B's 2.5 seconds behind on the GPU.
 
+- **Whisper on the GPU is faster** (#477). For whisper-small on an RTX A2000,
+  one 30 s window encodes in 255 ms instead of 421, and each decoded token
+  takes about 13 ms instead of 40. One-token linear layers with f32 weights
+  now read memory the way the bf16 ones do, and large attention matmuls use
+  a register-tiled kernel. Output is unchanged; other models run as before.
+
 - **Text-to-text generation with no settings now does what transformers'
   `generate()` does** (#340): the settings in the model's
   `generation_config.json`, and transformers' own defaults for what it leaves
