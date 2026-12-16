@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797430147066,
+  "lastUpdate": 1797442661728,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10728,6 +10728,54 @@ window.BENCHMARK_DATA = {
             "value": 23.85,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.009"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "aa34aacff0dee32b1a568348b47e4491ff832dd2",
+          "message": "Qwen3-ASR word times from Qwen3-ForcedAligner (#291) (#479)",
+          "timestamp": "2026-12-16T17:15:48Z",
+          "tree_id": "689a77f13d7fd4ee6b410b1d1002901c63c2361a",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/aa34aacff0dee32b1a568348b47e4491ff832dd2"
+        },
+        "date": 1797442660881,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 689.02,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 1.004"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.06,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.990"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 565.82,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.027"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.11,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.980"
           }
         ]
       }
