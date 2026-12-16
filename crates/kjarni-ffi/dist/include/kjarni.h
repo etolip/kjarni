@@ -76,10 +76,36 @@ typedef enum KjarniErrorCode {
    */
   KJARNI_ERROR_CODE_MODEL_IN_USE = 13,
   /**
+   * An audio device could not be found or opened, or failed or went away
+   * while recording.
+   */
+  KJARNI_ERROR_CODE_DEVICE_LOST = 14,
+  /**
    * Unknown error
    */
   KJARNI_ERROR_CODE_UNKNOWN = 255,
 } KjarniErrorCode;
+
+/**
+ * Where captured audio comes from.
+ */
+typedef enum KjarniAudioSource {
+  /**
+   * A microphone or other input.
+   */
+  KJARNI_AUDIO_SOURCE_MICROPHONE = 0,
+  /**
+   * What the computer plays: WASAPI loopback on Windows, a process tap on
+   * macOS 14.2 or newer, the PulseAudio or PipeWire monitor of the default
+   * output on Linux.
+   */
+  KJARNI_AUDIO_SOURCE_SYSTEM_AUDIO = 1,
+  /**
+   * An audio file played back at its own pace, as a device would deliver
+   * it. `device` is the file's path. Needs no audio hardware.
+   */
+  KJARNI_AUDIO_SOURCE_FILE = 2,
+} KjarniAudioSource;
 
 /**
  * Device selection for inference.
@@ -166,6 +192,11 @@ typedef enum KjarniTranscriptionStage {
  * Cancellation token
  */
 typedef struct KjarniCancelToken KjarniCancelToken;
+
+/**
+ * Opaque handle to a capture. Free with [`kjarni_capture_free`].
+ */
+typedef struct KjarniCapture KjarniCapture;
 
 /**
  * Opaque handle to a Chat instance.
@@ -275,6 +306,51 @@ typedef struct KjarniStringArray {
   char **strings;
   uintptr_t len;
 } KjarniStringArray;
+
+/**
+ * How to open a capture. Start from `kjarni_capture_config_default`.
+ */
+typedef struct KjarniCaptureConfig {
+  enum KjarniAudioSource source;
+  /**
+   * The device by name or part of it, null for the system's default; for
+   * `KJARNI_AUDIO_SOURCE_FILE`, the file's path.
+   */
+  const char *device;
+  /**
+   * The rate samples are delivered at, resampled from the device's.
+   * 0 = 16000.
+   */
+  uint32_t sample_rate;
+  /**
+   * Null, or a path to also write what is captured to, as 16-bit mono WAV
+   * at `sample_rate`.
+   */
+  const char *wav_path;
+} KjarniCaptureConfig;
+
+/**
+ * An audio device. Strings are owned by the enclosing [`KjarniAudioDevices`].
+ */
+typedef struct KjarniAudioDevice {
+  /**
+   * The name to open it by.
+   */
+  char *name;
+  /**
+   * A longer description, empty when the system gives none.
+   */
+  char *description;
+  bool is_default;
+} KjarniAudioDevice;
+
+/**
+ * A list of audio devices. Free with [`kjarni_audio_devices_free`].
+ */
+typedef struct KjarniAudioDevices {
+  struct KjarniAudioDevice *devices;
+  uintptr_t len;
+} KjarniAudioDevices;
 
 /**
  * Configuration for creating a Chat instance.
@@ -1298,6 +1374,119 @@ void kjarni_cancel_token_reset(struct KjarniCancelToken *token);
  *   already been passed to this function. It is invalid to use afterwards.
  */
 void kjarni_cancel_token_free(struct KjarniCancelToken *token);
+
+/**
+ * The default configuration: the default microphone at 16 kHz, no WAV file.
+ */
+struct KjarniCaptureConfig kjarni_capture_config_default(void);
+
+/**
+ * List the devices `source` can capture from. Linux lists ALSA's devices for
+ * the microphone and the default output's monitor for system audio. A file
+ * source has none.
+ *
+ * # Safety
+ *
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_audio_devices_free` either way.
+ */
+enum KjarniErrorCode kjarni_audio_devices(enum KjarniAudioSource source,
+                                          struct KjarniAudioDevices *out);
+
+/**
+ * Free a device list and every string in it.
+ *
+ * # Safety
+ *
+ * - `devices` must be a value written by `kjarni_audio_devices`, passed here
+ *   exactly once.
+ */
+void kjarni_audio_devices_free(struct KjarniAudioDevices devices);
+
+/**
+ * Open a source and start recording. It records until stopped or freed,
+ * keeping up to ten minutes of what has not been read.
+ *
+ * Fails with `KJARNI_ERROR_CODE_DEVICE_LOST` when the device cannot be found
+ * or opened (no microphone, a name that matches none, system audio the
+ * platform cannot record), and `KJARNI_ERROR_CODE_INVALID_CONFIG` when a file
+ * cannot be read or a WAV file cannot be created.
+ *
+ * # Safety
+ *
+ * - `config` must point to a valid configuration; its strings must be null or
+ *   valid C strings, and need not outlive the call.
+ * - `out` must be a valid, writable pointer. It receives a handle on success
+ *   and null on failure.
+ */
+enum KjarniErrorCode kjarni_capture_open(const struct KjarniCaptureConfig *config,
+                                         struct KjarniCapture **out);
+
+/**
+ * The rate samples are delivered at, or 0 for a null handle.
+ *
+ * # Safety
+ *
+ * - `capture` must be null or a live handle.
+ */
+uint32_t kjarni_capture_sample_rate(const struct KjarniCapture *capture);
+
+/**
+ * The name of the device being recorded, or the file's path. Owned by the
+ * capture and valid until it is freed; null for a null handle.
+ *
+ * # Safety
+ *
+ * - `capture` must be null or a live handle.
+ */
+const char *kjarni_capture_device_name(const struct KjarniCapture *capture);
+
+/**
+ * Read up to `len` mono samples in -1..1, waiting up to `timeout_ms` for
+ * some to come. `*out_len` is how many were written.
+ *
+ * Returns `KJARNI_ERROR_CODE_OK` with at least one sample,
+ * `KJARNI_ERROR_CODE_TIMEOUT` when none came in time,
+ * `KJARNI_ERROR_CODE_STREAM_ENDED` once the capture has been stopped or a
+ * file has played to its end and every sample has been read, and
+ * `KJARNI_ERROR_CODE_DEVICE_LOST` once the device has failed or gone away
+ * (samples from before that are read first).
+ *
+ * # Safety
+ *
+ * - `capture` must be a live handle.
+ * - `buffer` must point to `len` writable floats.
+ * - `out_len` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_capture_read(const struct KjarniCapture *capture,
+                                         float *buffer,
+                                         uintptr_t len,
+                                         uint32_t timeout_ms,
+                                         uintptr_t *out_len);
+
+/**
+ * Stop recording and finish the WAV file, if one is written. Samples not yet
+ * read can still be read; after them reads end with
+ * `KJARNI_ERROR_CODE_STREAM_ENDED`. Fails with
+ * `KJARNI_ERROR_CODE_INVALID_CONFIG` if writing the WAV file failed.
+ * Stopping twice does nothing.
+ *
+ * # Safety
+ *
+ * - `capture` must be a live handle, not used from another thread during the
+ *   call.
+ */
+enum KjarniErrorCode kjarni_capture_stop(struct KjarniCapture *capture);
+
+/**
+ * Stop recording if it has not been, and free the capture.
+ *
+ * # Safety
+ *
+ * - `capture` must be null, or a handle from `kjarni_capture_open` not
+ *   already freed.
+ */
+void kjarni_capture_free(struct KjarniCapture *capture);
 
 /**
  * Get default chat configuration.

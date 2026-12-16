@@ -161,6 +161,14 @@ var (
 	_liveFinishSym                uintptr
 	_liveFreeSym                  uintptr
 	_liveWordsFreeSym             uintptr
+	_audioDevicesSym              uintptr
+	_audioDevicesFreeSym          uintptr
+	_captureOpenSym               uintptr
+	_captureSampleRateSym         uintptr
+	_captureDeviceNameSym         uintptr
+	_captureReadSym               uintptr
+	_captureStopSym               uintptr
+	_captureFreeSym               uintptr
 	// Subtitle helpers: optional so an un-rebuilt embedded binary still loads.
 	_transcriptionToSRTSym uintptr
 	_transcriptionToVTTSym uintptr
@@ -458,6 +466,15 @@ func initFFI() error {
 	_liveFinishSym, _ = symbol(handle, "kjarni_live_finish")
 	_liveFreeSym, _ = symbol(handle, "kjarni_live_free")
 	_liveWordsFreeSym, _ = symbol(handle, "kjarni_live_words_free")
+	// Audio capture likewise: NewCapture says what is missing.
+	_audioDevicesSym, _ = symbol(handle, "kjarni_audio_devices")
+	_audioDevicesFreeSym, _ = symbol(handle, "kjarni_audio_devices_free")
+	_captureOpenSym, _ = symbol(handle, "kjarni_capture_open")
+	_captureSampleRateSym, _ = symbol(handle, "kjarni_capture_sample_rate")
+	_captureDeviceNameSym, _ = symbol(handle, "kjarni_capture_device_name")
+	_captureReadSym, _ = symbol(handle, "kjarni_capture_read")
+	_captureStopSym, _ = symbol(handle, "kjarni_capture_stop")
+	_captureFreeSym, _ = symbol(handle, "kjarni_capture_free")
 	_transcriptionToVTTSym, _ = symbol(handle, "kjarni_transcription_to_vtt")
 	_transcriptionSRTSym, _ = symbol(handle, "kjarni_transcription_srt")
 	_transcriptionVTTSym, _ = symbol(handle, "kjarni_transcription_vtt")

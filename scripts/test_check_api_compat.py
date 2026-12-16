@@ -117,9 +117,9 @@ class CompareC(unittest.TestCase):
             (b,), _ = c_breaks(new)
             self.assertIn("fields removed, renamed, retyped or reordered", b, field)
 
-    def test_the_live_word_of_the_real_header_has_its_flag_in_padding(self):
+    def test_the_live_word_of_the_real_header_has_its_flag_and_speaker_in_padding(self):
         api = c.parse_c((c.ROOT / c.HEADER).read_text())
-        self.assertEqual(c.layout(api["structs"]["KjarniLiveWord"], api), ([0, 4, 8], 16, 8))
+        self.assertEqual(c.layout(api["structs"]["KjarniLiveWord"], api), ([0, 4, 5, 8], 16, 8))
 
     def test_a_removed_function_breaks(self):
         (b,), _ = c_breaks(HEADER.replace("enum KjarniDevice kjarni_device(void);", ""))

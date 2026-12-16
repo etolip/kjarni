@@ -40,6 +40,21 @@
   `max_speakers` keeps the first speakers heard. In C the speaker is an
   `int8_t` in what was padding in `KjarniLiveWord`, -1 for none.
 
+- **Audio capture in the library and every binding** (#364). `Capture`
+  records the microphone, what the computer plays, or a file played back at
+  its own pace (for tests with no audio hardware), and delivers mono samples
+  at the rate asked for, optionally writing them to a WAV file as well. Each
+  capture is its own stream, so a microphone and system audio can be
+  recorded side by side as separate tracks. System audio is WASAPI loopback
+  on Windows, a CoreAudio process tap on macOS 14.2 or newer, and the
+  PulseAudio or PipeWire monitor of the default output on Linux, where ALSA
+  and PulseAudio are loaded only when a capture opens. In C:
+  `kjarni_capture_open`, `kjarni_capture_read` (pull, with a timeout),
+  `kjarni_capture_stop`, `kjarni_audio_devices`, and a new error code,
+  `KJARNI_ERROR_CODE_DEVICE_LOST`, for a device that cannot be opened or
+  goes away. Python, C#, Go and C++ wrap it as `Capture`. `kjarni listen`
+  records through it and gains `--system` and `--save FILE`.
+
 - **Whisper on the GPU is faster** (#477). For whisper-small on an RTX A2000,
   one 30 s window encodes in 255 ms instead of 421, and each decoded token
   takes about 13 ms instead of 40. One-token linear layers with f32 weights

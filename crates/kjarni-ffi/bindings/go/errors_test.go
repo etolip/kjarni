@@ -29,6 +29,7 @@ func TestErrorCodesMatchHeader(t *testing.T) {
 		"KJARNI_ERROR_CODE_PANIC":                ErrPanic,
 		"KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED": ErrModelNotDownloaded,
 		"KJARNI_ERROR_CODE_MODEL_IN_USE":         ErrModelInUse,
+		"KJARNI_ERROR_CODE_DEVICE_LOST":          ErrDeviceLost,
 		"KJARNI_ERROR_CODE_UNKNOWN":              ErrUnknown,
 	}
 
