@@ -24,6 +24,7 @@ pub struct BStrides {
 pub struct GpuBatchedMatMul {
     pipeline: Arc<ComputePipeline>,
     few_rows_pipeline: Arc<ComputePipeline>,
+    big_pipeline: Arc<ComputePipeline>,
     bind_group_layout: Arc<BindGroupLayout>,
     context: Arc<WgpuContext>,
 }
@@ -95,10 +96,12 @@ impl Kernel for GpuBatchedMatMul {
 
 impl GpuBatchedMatMul {
     pub fn new(context: &Arc<WgpuContext>) -> Self {
-        let (pipeline, few_rows_pipeline, bind_group_layout) = compile_bmm_pipeline(context);
+        let (pipeline, few_rows_pipeline, big_pipeline, bind_group_layout) =
+            compile_bmm_pipeline(context);
         Self {
             pipeline: Arc::new(pipeline),
             few_rows_pipeline: Arc::new(few_rows_pipeline),
+            big_pipeline: Arc::new(big_pipeline),
             bind_group_layout: Arc::new(bind_group_layout),
             context: context.clone(),
         }
@@ -134,6 +137,7 @@ impl GpuBatchedMatMul {
             encoder,
             &self.pipeline,
             &self.few_rows_pipeline,
+            &self.big_pipeline,
             &self.bind_group_layout,
             a.buffer(),
             b.buffer(),
@@ -189,6 +193,7 @@ impl GpuBatchedMatMul {
             encoder,
             &self.pipeline,
             &self.few_rows_pipeline,
+            &self.big_pipeline,
             &self.bind_group_layout,
             a.buffer(),
             b.buffer(),
@@ -212,11 +217,17 @@ impl GpuBatchedMatMul {
 /// shape, which multiplies those scores by the values. Between short texts they tie.
 const FEW_ROWS: u32 = 64;
 
+/// Rows and columns from which `main_big`'s 64x64 register tiles run: a
+/// smaller output would leave most of a tile empty.
+const BIG_TILE: u32 = 64;
+
+#[allow(clippy::too_many_arguments)]
 fn run_internal_bmm(
     context: &WgpuContext,
     encoder: &mut crate::gpu::GpuEncoder,
     pipeline: &ComputePipeline,
     few_rows_pipeline: &ComputePipeline,
+    big_pipeline: &ComputePipeline,
     bind_group_layout: &BindGroupLayout,
     a: &Buffer,
     b: &Buffer,
@@ -286,6 +297,12 @@ fn run_internal_bmm(
                 return;
             }
 
+            if m >= BIG_TILE && n >= BIG_TILE {
+                compute_pass.set_pipeline(big_pipeline);
+                compute_pass.dispatch_workgroups(n.div_ceil(BIG_TILE), m.div_ceil(BIG_TILE), batch);
+                return;
+            }
+
             compute_pass.set_pipeline(pipeline);
             const TILE_DIM: u32 = 32;
             let workgroup_x = n.div_ceil(TILE_DIM);
@@ -299,7 +316,12 @@ fn run_internal_bmm(
 
 fn compile_bmm_pipeline(
     context: &WgpuContext,
-) -> (ComputePipeline, ComputePipeline, BindGroupLayout) {
+) -> (
+    ComputePipeline,
+    ComputePipeline,
+    ComputePipeline,
+    BindGroupLayout,
+) {
     let device = &context.device;
     let shader = device.create_shader_module(wgpu::include_wgsl!("./bmm.wgsl"));
 
@@ -368,6 +390,7 @@ fn compile_bmm_pipeline(
     (
         make_pipeline("main"),
         make_pipeline("main_few_rows"),
+        make_pipeline("main_big"),
         bind_group_layout,
     )
 }

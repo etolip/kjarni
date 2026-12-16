@@ -351,8 +351,12 @@ impl GpuLinearLayer {
         // 64x64 one is faster; above it the larger tile reuses more.
         let small_tile = m < GEMM_LARGE_TILE_MIN_ROWS;
         let is_float = matches!(weights.dtype(), DType::F32 | DType::BF16);
-        let wide_gemm =
-            is_float && !is_gemv && m <= GEMM_WIDE_MAX_ROWS && n >= GEMM_WIDE_MIN_OUTPUTS;
+        // One f32 row takes it too: `gemv_f32` gives each output a thread of
+        // its own, so a warp reads K apart and wastes most of each load.
+        let wide_gemm = is_float
+            && (!is_gemv || !is_bf16)
+            && m <= GEMM_WIDE_MAX_ROWS
+            && n >= GEMM_WIDE_MIN_OUTPUTS;
         let few_rows = is_float && !is_gemv && !wide_gemm && m < GEMM_FEW_ROWS;
 
         // Quantised prefill on tensor cores, when the context has them.
@@ -412,6 +416,7 @@ impl GpuLinearLayer {
         } else {
             match (is_gemv, is_bf16) {
                 (true, true) => &self.gemv_bf16,
+                (true, false) if wide_gemm => &self.gemm_wide_f32,
                 (true, false) => &self.gemv_f32,
                 (false, true) if wide_gemm => &self.gemm_wide_bf16,
                 (false, false) if wide_gemm => &self.gemm_wide_f32,

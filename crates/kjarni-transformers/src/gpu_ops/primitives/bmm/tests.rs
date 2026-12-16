@@ -47,7 +47,9 @@ async fn run_bmm_test(batch: usize, heads: usize, m: usize, k: usize, n: usize) 
         .into_shape_with_order((batch, heads, m, n))
         .unwrap();
     let cpu_result_4d = matmul_4d(&cpu_a_4d, &cpu_b_4d);
-    assert_all_close_4d(&gpu_result_4d, &cpu_result_4d, 1e-4);
+    // Rounding grows with the length of each sum.
+    let tolerance = 1e-4 * (k as f32 / 64.0).max(1.0).sqrt();
+    assert_all_close_4d(&gpu_result_4d, &cpu_result_4d, tolerance);
     Ok(())
 }
 
@@ -183,5 +185,64 @@ async fn test_bmm_broadcast_3d_2d() -> Result<()> {
         max_diff
     );
 
+    Ok(())
+}
+
+/// The 64x64 register tiles, on shapes that fill none of them evenly and on an
+/// encoder's attention, 1500 positions by 64 dimensions.
+#[tokio::test]
+#[ignore = "GPU required"]
+async fn test_bmm_big_tiles() -> Result<()> {
+    for (batch, heads, m, k, n) in [
+        (1, 2, 100, 70, 130),
+        (2, 3, 64, 1, 64),
+        (1, 1, 129, 17, 65),
+        (1, 12, 1500, 64, 1500),
+        (1, 12, 1500, 1500, 64),
+    ] {
+        run_bmm_test(batch, heads, m, k, n).await?;
+    }
+    Ok(())
+}
+
+/// B read through strides, as attention reads the keys transposed: stored
+/// [batch, n, k] and multiplied as [batch, k, n], in every kernel.
+#[tokio::test]
+#[ignore = "GPU required"]
+async fn test_bmm_transposed_b_in_every_kernel() -> Result<()> {
+    let context = get_test_context().await;
+    let bmm = GpuBatchedMatMul::new(&context);
+    for (batch, m, k, n) in [(3, 1, 64, 300), (3, 20, 50, 40), (2, 130, 64, 150)] {
+        let a = Array::random((batch, m, k), Uniform::new(-1.0f32, 1.0));
+        let b_stored = Array::random((batch, n, k), Uniform::new(-1.0f32, 1.0));
+        let gpu_a = GpuTensor::from_ndarray(&context, &a)?;
+        let gpu_b = GpuTensor::from_ndarray(&context, &b_stored)?;
+        let gpu_c = GpuTensor::uninitialized(&context, vec![batch, m, n], DType::F32, "C");
+        let mut encoder = crate::gpu::GpuEncoder::from_encoder(
+            context.device.create_command_encoder(&Default::default()),
+        );
+        let strides = BStrides {
+            row: 1,
+            col: k as u32,
+        };
+        bmm.encode_with_b_strides(&mut encoder, &gpu_a, &gpu_b, &gpu_c, strides);
+        context.queue.submit(std::iter::once(encoder.finish()));
+        let (got, _) = read_gpu_tensor_to_vec::<f32>(&gpu_c).await?;
+        for bi in 0..batch {
+            let want = a
+                .index_axis(ndarray::Axis(0), bi)
+                .dot(&b_stored.index_axis(ndarray::Axis(0), bi).t());
+            for r in 0..m {
+                for c in 0..n {
+                    let g = got[(bi * m + r) * n + c];
+                    assert!(
+                        (g - want[[r, c]]).abs() < 1e-3,
+                        "{batch}x{m}x{k}x{n} at {bi},{r},{c}: {g} vs {}",
+                        want[[r, c]]
+                    );
+                }
+            }
+        }
+    }
     Ok(())
 }
