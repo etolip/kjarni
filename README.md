@@ -163,8 +163,8 @@ Every native binding goes through the same C ABI, so the same input gives the sa
 
 | Capability | Models | Rust · C# · Go · Python · C++ · CLI | Browser |
 | --- | --- | :-: | :-: |
-| **Speech to text**, with word times, SRT/VTT subtitles, and live from the microphone | Whisper (small to large-v3-turbo), Qwen3-ASR, Kyutai STT | ✓ | ✓ Whisper |
-| **Who spoke when** (speaker diarization), with a transcript or on its own | Nemotron 3 Diarization | ✓ | |
+| **Speech to text**, with word times, SRT/VTT subtitles, and live from the microphone or what the computer plays | Whisper (small to large-v3-turbo), Qwen3-ASR, Kyutai STT | ✓ | ✓ Whisper |
+| **Who spoke when** (speaker diarization), with a transcript, live, or on its own | Nemotron 3 Diarization | ✓ | |
 | **Text to speech**, American and British voices, your own pronunciations | Kokoro-82M | ✓ | ✓ |
 | **Pronunciation**: a word to IPA, about 100 languages | CharsiuG2P ByT5 | ✓ | |
 | **Embeddings and similarity** | MiniLM, MPNet, nomic-embed, BGE-M3, multilingual E5 | ✓ | ✓ |
