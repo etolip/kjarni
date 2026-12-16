@@ -27,6 +27,7 @@ from .pronouncer import Pronouncer
 from .speaker import Speaker, Speech
 from .diarizer import Diarizer, Diarization, SpeakerTurn
 from .image_index import ImageIndex, ImageHit, ScanReport
+from .capture import Capture, AudioSource, AudioDevice, audio_devices
 from ._ffi import version, KjarniException
 
 __all__ = [
@@ -70,6 +71,11 @@ __all__ = [
     "LiveWord",
     "segments_to_srt",
     "segments_to_vtt",
+    # Audio capture
+    "Capture",
+    "AudioSource",
+    "AudioDevice",
+    "audio_devices",
     # Images
     "ImageIndex",
     "ImageHit",

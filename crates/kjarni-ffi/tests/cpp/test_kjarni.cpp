@@ -1318,6 +1318,59 @@ void test_zero_shot_labels() {
     ok((*labels)[3].name == "sizing", "sizing comes last");
 }
 
+void test_capture() {
+    section("audio capture");
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / "kjarni-cpp-capture";
+    fs::create_directories(dir);
+    // Half a second of a 440 Hz tone at a quarter of full scale, 16-bit mono WAV at 16 kHz.
+    auto tone = dir / "tone.wav";
+    {
+        const std::uint32_t rate = 16000, n = 8000;
+        std::ofstream f(tone, std::ios::binary);
+        auto u32 = [&](std::uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+        auto u16 = [&](std::uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+        f.write("RIFF", 4); u32(36 + 2 * n); f.write("WAVEfmt ", 8); u32(16); u16(1); u16(1);
+        u32(rate); u32(rate * 2); u16(2); u16(16); f.write("data", 4); u32(2 * n);
+        for (std::uint32_t i = 0; i < n; ++i)
+            u16(static_cast<std::uint16_t>(static_cast<std::int16_t>(
+                std::lround(8192 * std::sin(2 * M_PI * 440 * i / rate)))));
+    }
+    auto wav = dir / "out.wav";
+    auto capture = kjarni::Capture::open(
+        {.source = kjarni::AudioSource::File, .device = tone.string(), .wav_path = wav.string()});
+    if (!capture) { ok(false, "a file capture opens"); return; }
+    ok(capture->sample_rate() == 16000, "samples come at 16 kHz by default");
+    ok(capture->device_name() == tone.string(), "the device is the file");
+    std::vector<float> got, buffer(300);
+    bool ended = false;
+    while (true) {
+        auto n = capture->read(buffer, std::chrono::seconds(5));
+        if (!n) { ok(false, "reads succeed"); break; }
+        if (!*n) { ended = true; break; }
+        got.insert(got.end(), buffer.begin(), buffer.begin() + static_cast<long>(**n));
+    }
+    ok(ended, "the file ends");
+    ok(got.size() == 8000, "every sample comes");
+    ok_near(got.empty() ? 0.f : *std::max_element(got.begin(), got.end()), 0.25f, 0.01f,
+            "the tone's peak");
+    ok(capture->stop().has_value(), "stop finishes the WAV file");
+    ok(fs::file_size(wav) == 44 + 2 * 8000, "the WAV file holds what was captured");
+
+    auto missing = kjarni::Capture::open(
+        {.source = kjarni::AudioSource::File, .device = "/nonexistent/x.wav"});
+    ok(!missing && missing.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a missing file is a config error");
+#ifdef __linux__
+    auto mic = kjarni::Capture::open({.device = "no-such-microphone-anywhere"});
+    ok(!mic && mic.error().code() == KJARNI_ERROR_CODE_DEVICE_LOST,
+       "a microphone that does not exist is a lost device");
+#endif
+    auto devices = kjarni::audio_devices(kjarni::AudioSource::File);
+    ok(devices && devices->empty(), "a file source lists no devices");
+    fs::remove_all(dir);
+}
+
 int main() {
     test_errors();
     test_embedder();
@@ -1333,6 +1386,7 @@ int main() {
     test_transcription_progress();
     test_models();
     test_live_transcription();
+    test_capture();
     test_subtitles();
     test_summarizer();
     test_translator();

@@ -34,6 +34,7 @@ pub use aligner::Aligner;
 pub use builder::TranscriberBuilder;
 /// File extensions the transcriber reads.
 pub use kjarni_transformers::audio::AUDIO_EXTENSIONS;
+pub(crate) use live::StreamResampler;
 pub use live::{LiveTranscription, LiveWord};
 pub use model::Transcriber;
 pub(crate) use model::{DIARIZER_SAMPLE_RATE, failed_or_cancelled, resample_linear};

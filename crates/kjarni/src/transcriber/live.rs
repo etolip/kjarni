@@ -222,7 +222,7 @@ impl LiveTranscription {
 
 /// Linear resampling of a stream that arrives in pieces: the pieces together
 /// give what resampling the whole would.
-pub(super) struct StreamResampler {
+pub(crate) struct StreamResampler {
     from: u64,
     to: u64,
     /// Input not yet used up, starting at input sample `base`.
@@ -234,7 +234,7 @@ pub(super) struct StreamResampler {
 }
 
 impl StreamResampler {
-    pub(super) fn new(from: u32, to: u32) -> Self {
+    pub(crate) fn new(from: u32, to: u32) -> Self {
         Self {
             from: from as u64,
             to: to as u64,
@@ -245,7 +245,7 @@ impl StreamResampler {
         }
     }
 
-    pub(super) fn push(&mut self, input: &[f32]) -> Vec<f32> {
+    pub(crate) fn push(&mut self, input: &[f32]) -> Vec<f32> {
         if self.from == self.to {
             return input.to_vec();
         }
@@ -269,7 +269,7 @@ impl StreamResampler {
     }
 
     /// The last output samples, which have no input sample after them.
-    pub(super) fn finish(&mut self) -> Vec<f32> {
+    pub(crate) fn finish(&mut self) -> Vec<f32> {
         if self.from == self.to || self.total_in == 0 {
             return Vec::new();
         }

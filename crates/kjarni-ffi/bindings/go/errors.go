@@ -26,6 +26,9 @@ const (
 	// ErrModelInUse reports a model loaded in this process, which cannot be
 	// deleted or replaced until it is closed.
 	ErrModelInUse ErrorCode = 13
+	// ErrDeviceLost reports an audio device that could not be found or
+	// opened, or that failed or went away while recording.
+	ErrDeviceLost ErrorCode = 14
 	ErrUnknown    ErrorCode = 255
 )
 

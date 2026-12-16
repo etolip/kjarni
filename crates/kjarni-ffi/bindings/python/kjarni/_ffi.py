@@ -52,6 +52,7 @@ class KjarniError:
     PANIC = 11
     MODEL_NOT_DOWNLOADED = 12
     MODEL_IN_USE = 13
+    DEVICE_LOST = 14
     UNKNOWN = 255
 
 class KjarniDevice:

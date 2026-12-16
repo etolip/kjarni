@@ -44,6 +44,9 @@ pub enum KjarniErrorCode {
     /// The model is loaded in this process, so it cannot be deleted or
     /// replaced; free it first.
     ModelInUse = 13,
+    /// An audio device could not be found or opened, or failed or went away
+    /// while recording.
+    DeviceLost = 14,
     /// Unknown error
     Unknown = 255,
 }
@@ -119,6 +122,7 @@ pub extern "C" fn kjarni_error_name(err: KjarniErrorCode) -> *const std::ffi::c_
         KjarniErrorCode::Panic => b"KJARNI_ERROR_PANIC\0",
         KjarniErrorCode::ModelNotDownloaded => b"KJARNI_ERROR_MODEL_NOT_DOWNLOADED\0",
         KjarniErrorCode::ModelInUse => b"KJARNI_ERROR_MODEL_IN_USE\0",
+        KjarniErrorCode::DeviceLost => b"KJARNI_ERROR_DEVICE_LOST\0",
         KjarniErrorCode::Unknown => b"KJARNI_ERROR_UNKNOWN\0",
     };
     name.as_ptr() as *const std::ffi::c_char
@@ -164,6 +168,7 @@ mod ff_error_tests {
         assert_eq!(KjarniErrorCode::Panic as i32, 11);
         assert_eq!(KjarniErrorCode::ModelNotDownloaded as i32, 12);
         assert_eq!(KjarniErrorCode::ModelInUse as i32, 13);
+        assert_eq!(KjarniErrorCode::DeviceLost as i32, 14);
         assert_eq!(KjarniErrorCode::Unknown as i32, 255);
     }
 

@@ -56,6 +56,17 @@ tokio-stream = "0.1.18"
 async-trait = { workspace = true }
 reqwest = { workspace = true }
 
+# WAV files written while capturing.
+hound = "3.5"
+
+# Audio capture: ALSA and PulseAudio are loaded when a capture opens, so Linux
+# builds need no audio libraries; macOS and Windows use their own audio APIs.
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+cpal = "0.18"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # See the note in kjarni-models: the workspace tokio is not wasm-buildable.
 tokio = { version = "1", features = ["sync", "macros", "rt", "time"] }

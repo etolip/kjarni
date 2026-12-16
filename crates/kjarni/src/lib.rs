@@ -1,5 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod capture;
 pub mod chat;
 pub mod classifier;
 pub mod common;
