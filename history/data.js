@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797364127620,
+  "lastUpdate": 1797428671904,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10608,6 +10608,66 @@ window.BENCHMARK_DATA = {
             "value": 38.89,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f2540c7bbaac84f0a6290039271d9175583b608e",
+          "message": "Live transcription with Whisper and Qwen3-ASR (#175) (#476)\n\n* Live transcription with Whisper and Qwen3-ASR (#175)\n\nTranscriber::live, kjarni listen and /v1/audio/live take any speech\nmodel. Whisper and Qwen3-ASR hear the speech since the last pause again\nas more arrives; a word is final once two passes agree on it, and every\nword is at a pause, where Whisper also decodes again from where it\nstopped. Long speech is cut at a final word, short of the next one.\nAn energy VAD skips silence and breaths.\n\nLiveWord gains is_final in Rust and every binding. In C the flag sits\nin the padding after start, so KjarniLiveWord keeps its layout;\ncheck_api_compat accepts a field that only fills padding. listen shows\ntentative words greyed on a terminal; serve sends them as a tentative\nmessage and final words as before.\n\n* Copy the regenerated kjarni.h to dist/include",
+          "timestamp": "2026-12-16T13:18:04Z",
+          "tree_id": "c1df9b5dbb236763111dfde24feeb4cc5134c761",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/f2540c7bbaac84f0a6290039271d9175583b608e"
+        },
+        "date": 1797428671212,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 503.84,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.18,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.995"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 415.98,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.865"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 26.97,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.014"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 464.53,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.994"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.78,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
           }
         ]
       }
