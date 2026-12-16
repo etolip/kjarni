@@ -714,6 +714,11 @@ typedef struct KjarniLiveWord {
    * When it was spoken, in seconds from the start of the session.
    */
   float start;
+  /**
+   * Whether the word is settled. The words that are not come last in a
+   * push and may still change: the next push's replace them.
+   */
+  bool is_final;
   char *text;
 } KjarniLiveWord;
 
@@ -2130,8 +2135,8 @@ void kjarni_live_words_free(struct KjarniLiveWords words);
 
 /**
  * Start a live transcription: mono samples at `sample_rate`, pushed as they
- * are recorded. The model must be a streaming one (`kyutai-stt-1b-en-fr`);
- * Whisper and Qwen3-ASR are `KJARNI_ERROR_CODE_INVALID_CONFIG`.
+ * are recorded. Kyutai's words are final as they come; Whisper's and
+ * Qwen3-ASR's come tentative first, and final a second or more later.
  *
  * The session keeps the model loaded, so the transcriber may be freed first.
  * Each session is a stream of its own: sessions and other transcriptions on
