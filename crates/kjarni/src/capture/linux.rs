@@ -3,8 +3,8 @@
 //! libraries are loaded when a capture opens.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
 use anyhow::{Result, anyhow};
@@ -142,6 +142,15 @@ struct Alsa {
     _lib: Library,
 }
 
+/// ALSA, loaded once and kept for the life of the process: it caches its
+/// configuration in globals, which unloading the library would leak.
+fn alsa() -> Result<&'static Alsa> {
+    static ALSA: OnceLock<std::result::Result<Alsa, String>> = OnceLock::new();
+    ALSA.get_or_init(|| Alsa::load().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| anyhow!("{e}"))
+}
+
 impl Alsa {
     fn load() -> Result<Self> {
         // SAFETY: libasound is a plain C library with no initialisers that
@@ -201,13 +210,16 @@ unsafe extern "C" {
 
 /// ALSA's PCM devices that can record.
 fn alsa_inputs() -> Result<Vec<Device>> {
-    let alsa = Alsa::load()?;
+    let alsa = alsa()?;
     let mut hints: *mut *mut c_void = std::ptr::null_mut();
     // SAFETY: card -1 asks for every card; hints receives a NULL-terminated
     // list on success.
     let rc = unsafe { (alsa.name_hint)(-1, c"pcm".as_ptr(), &mut hints) };
     if rc < 0 {
         return Err(anyhow!("could not list ALSA devices: {}", alsa.error(rc)));
+    }
+    if hints.is_null() {
+        return Ok(Vec::new());
     }
     let mut devices = Vec::new();
     let mut at = hints;
@@ -242,7 +254,7 @@ fn alsa_inputs() -> Result<Vec<Device>> {
 /// An ALSA PCM opened for mono f32 capture; ALSA converts the device's
 /// format and rate.
 struct Pcm {
-    alsa: Alsa,
+    alsa: &'static Alsa,
     pcm: *mut c_void,
 }
 
@@ -251,7 +263,7 @@ unsafe impl Send for Pcm {}
 
 impl Pcm {
     fn open(name: &str, rate: u32) -> Result<Self> {
-        let alsa = Alsa::load()?;
+        let alsa = alsa()?;
         let c_name = CString::new(name)?;
         let mut pcm = std::ptr::null_mut();
         // SAFETY: pcm receives a handle on success; c_name is a valid C string.
