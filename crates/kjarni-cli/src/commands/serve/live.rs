@@ -7,7 +7,10 @@
 //! seconds from the start of the audio. Whisper and Qwen3-ASR also hear words
 //! that may still change; whenever those change the server sends them all as
 //! `{"type":"tentative","words":[{"text":"...","start":0.9}]}`, which replaces
-//! the last such message, with an empty list once they are final. To end, the
+//! the last such message, with an empty list once they are final. With
+//! `speakers=true` (or `max_speakers=N`) in the query, each word also has a
+//! `speaker`, numbered from 0, once the speaker model has heard to its end;
+//! a word becomes final only then, about a second later. To end, the
 //! client sends
 //! `{"type":"finish"}`; the server sends the remaining words, then
 //! `{"type":"done","duration":12.5}`, and closes. Any failure is sent as
@@ -19,7 +22,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use kjarni::transcriber::{LiveTranscription, LiveWord};
+use kjarni::transcriber::{LiveTranscription, LiveWord, Task};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -35,6 +38,9 @@ pub struct LiveQuery {
     model: Option<String>,
     sample_rate: Option<u32>,
     encoding: Option<String>,
+    #[serde(default)]
+    speakers: bool,
+    max_speakers: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,20 +99,38 @@ pub async fn live(
         ));
     }
     let transcriber = state.models.transcriber(&name).await?;
+    // A speaker limit asks for speakers, as `/v1/audio/transcriptions` takes it.
+    let job = match query.speakers || query.max_speakers.is_some() {
+        true => {
+            let diarizer = state.models.diarizer().await?;
+            Some(
+                transcriber
+                    .with_settings(None, Task::Transcribe, false)
+                    .map_err(|e| ApiError::invalid("model", e.to_string()))?
+                    .with_speakers(Some(&diarizer), query.max_speakers)
+                    .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?,
+            )
+        }
+        false => None,
+    };
     // Started before the upgrade, so a model that can't run live, or one with
     // every stream in use, is an HTTP error the client can read.
-    let session = transcriber.live(rate).map_err(|e| {
-        let message = e.to_string();
-        if message.contains("in use") {
-            ApiError {
-                status: StatusCode::SERVICE_UNAVAILABLE,
-                code: Some("streams_in_use"),
-                ..ApiError::bad_request(message)
+    let session = job
+        .as_ref()
+        .unwrap_or(&transcriber)
+        .live(rate)
+        .map_err(|e| {
+            let message = e.to_string();
+            if message.contains("in use") {
+                ApiError {
+                    status: StatusCode::SERVICE_UNAVAILABLE,
+                    code: Some("streams_in_use"),
+                    ..ApiError::bad_request(message)
+                }
+            } else {
+                ApiError::invalid("model", message)
             }
-        } else {
-            ApiError::invalid("model", message)
-        }
-    })?;
+        })?;
     Ok(upgrade.on_upgrade(move |socket| serve(socket, session, encoding)))
 }
 
@@ -185,17 +209,30 @@ fn messages(words: Vec<LiveWord>, shown: &mut Vec<LiveWord>) -> Vec<serde_json::
     let (finals, tentative): (Vec<_>, Vec<_>) = words.into_iter().partition(|w| w.is_final);
     let mut out: Vec<serde_json::Value> = finals
         .iter()
-        .map(|w| json!({ "type": "word", "text": w.text, "start": w.start }))
+        .map(|w| {
+            with_speaker(
+                json!({ "type": "word", "text": w.text, "start": w.start }),
+                w,
+            )
+        })
         .collect();
     if tentative != *shown {
         let list: Vec<_> = tentative
             .iter()
-            .map(|w| json!({ "text": w.text, "start": w.start }))
+            .map(|w| with_speaker(json!({ "text": w.text, "start": w.start }), w))
             .collect();
         out.push(json!({ "type": "tentative", "words": list }));
         *shown = tentative;
     }
     out
+}
+
+/// `message` with the word's `speaker`, when it has one.
+fn with_speaker(mut message: serde_json::Value, word: &LiveWord) -> serde_json::Value {
+    if let Some(speaker) = word.speaker {
+        message["speaker"] = json!(speaker);
+    }
+    message
 }
 
 async fn fail(socket: &mut WebSocket, message: &str) -> Result<(), axum::Error> {
@@ -213,6 +250,7 @@ mod tests {
             text: text.into(),
             start,
             is_final,
+            speaker: None,
         }
     }
 

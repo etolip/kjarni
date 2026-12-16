@@ -537,6 +537,58 @@ func TestLiveTranscription(t *testing.T) {
 	}
 }
 
+// With speakers and one voice, every final word is speaker 0, and words wait
+// as not final until the speaker model has heard them.
+func TestLiveSpeakers(t *testing.T) {
+	skipHeavy(t)
+	samples, rate := readWav(t, repoFixture(t, "crates/kjarni/tests/fixtures/speech.wav"))
+	tr, err := NewTranscriber("kyutai-stt-1b-en-fr", WithQuiet(true), WithSpeakers(true))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+	live, err := tr.Live(rate)
+	if err != nil {
+		t.Fatalf("Live: %v", err)
+	}
+	defer live.Close()
+	var finals []LiveWord
+	waiting := 0
+	block := rate / 50
+	for i := 0; i < len(samples); i += block {
+		got, err := live.Push(samples[i:min(i+block, len(samples))])
+		if err != nil {
+			t.Fatalf("Push: %v", err)
+		}
+		for _, w := range got {
+			if w.IsFinal {
+				finals = append(finals, w)
+			} else {
+				waiting++
+			}
+		}
+	}
+	rest, err := live.Finish()
+	if err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	finals = append(finals, rest...)
+	var text []string
+	for _, w := range finals {
+		text = append(text, w.Text)
+		if w.Speaker == nil || *w.Speaker != 0 {
+			t.Errorf("%q has speaker %v, want 0", w.Text, w.Speaker)
+		}
+	}
+	want := "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country."
+	if got := strings.Join(text, " "); got != want {
+		t.Errorf("transcript = %q, want %q", got, want)
+	}
+	if waiting == 0 {
+		t.Error("no word waited for its speaker")
+	}
+}
+
 const article = "The city council voted on Tuesday to approve a new public library in the " +
 	"downtown district. The library will include a children's wing, a maker space " +
 	"with 3D printers, and a cafe. Construction is expected to begin next spring and " +

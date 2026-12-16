@@ -17,12 +17,19 @@ type LiveWord struct {
 	// IsFinal tells whether the word is settled. Words that are not come
 	// last in a push and may still change: the next push's replace them.
 	IsFinal bool
+	// Speaker says who said it, with WithSpeakers: numbered from 0 in the
+	// order the session's words first name them. Nil without speakers, when
+	// no one was heard, and on a word not final that the speaker model has
+	// not heard to its end. A word stays not final until it has, about a
+	// second, and its speaker then does not change.
+	Speaker *int
 }
 
 type ffiLiveWord struct {
 	Start   float32
 	IsFinal bool
-	_       [3]byte // padding
+	Speaker int8
+	_       [2]byte // padding
 	Text    uintptr
 }
 
@@ -132,6 +139,10 @@ func takeLiveWords(raw ffiLiveWords) []LiveWord {
 		words := unsafe.Slice((*ffiLiveWord)(unsafe.Pointer(raw.Words)), raw.Len)
 		for i, w := range words {
 			out[i] = LiveWord{Text: goString(w.Text), Start: w.Start, IsFinal: w.IsFinal}
+			if w.Speaker >= 0 {
+				speaker := int(w.Speaker)
+				out[i].Speaker = &speaker
+			}
 		}
 	}
 	return out

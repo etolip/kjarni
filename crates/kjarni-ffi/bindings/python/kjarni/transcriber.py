@@ -4,7 +4,7 @@ import os
 from enum import IntEnum
 from typing import Callable, List, NamedTuple, Optional, Sequence, Union
 from ctypes import (
-    CFUNCTYPE, c_bool, c_void_p, c_char_p, c_int, c_int32, c_float, c_size_t, c_uint32, byref,
+    CFUNCTYPE, c_bool, c_void_p, c_char_p, c_int, c_int8, c_int32, c_float, c_size_t, c_uint32, byref,
     POINTER, Structure,
 )
 
@@ -97,6 +97,7 @@ class KjarniLiveWord(Structure):
     _fields_ = [
         ("start", c_float),
         ("is_final", c_bool),
+        ("speaker", c_int8),
         ("text", c_char_p),
     ]
 
@@ -154,6 +155,10 @@ class LiveWord(NamedTuple):
     #: Whether the word is settled. Words that are not come last in a push and
     #: may still change: the next push's replace them.
     is_final: bool = True
+    #: Who said it, with ``speakers=True``: numbered from 0 in the order the
+    #: session's words first name them. None without speakers, when no one was
+    #: heard, and on a word not final the diarizer has not heard to its end.
+    speaker: Optional[int] = None
 
 
 class Word(NamedTuple):
@@ -427,6 +432,10 @@ class Transcriber:
         a push returns the newly final words, then the tentative ones, which
         replace the previous push's.
 
+        With ``speakers=True`` each word gets a ``speaker``. A word stays not
+        final until the speaker model has heard to its end, about a second,
+        and its speaker then does not change.
+
         Example:
             >>> transcriber = Transcriber("kyutai-stt-1b-en-fr")
             >>> with transcriber.live(48000) as live:
@@ -539,6 +548,11 @@ class LiveTranscription:
 
 def _live_words(raw: KjarniLiveWords) -> List[LiveWord]:
     return [
-        LiveWord(_decode(w.text), w.start, bool(w.is_final))
+        LiveWord(
+            _decode(w.text),
+            w.start,
+            bool(w.is_final),
+            w.speaker if w.speaker >= 0 else None,
+        )
         for w in (raw.words[i] for i in range(raw.len))
     ]

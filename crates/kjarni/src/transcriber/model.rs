@@ -318,8 +318,17 @@ impl Transcriber {
     /// mono samples at `sample_rate`, pushed a piece at a time. Any speech
     /// model works: Kyutai STT streams, and Whisper and Qwen3-ASR hear the
     /// recent audio again as it arrives (see [`LiveTranscription`]). The
-    /// transcriber's language, task and prompt apply.
+    /// transcriber's language, task and prompt apply, and with speakers on
+    /// each word gets its speaker.
     pub fn live(&self, sample_rate: u32) -> TranscriberResult<LiveTranscription> {
+        let session = self.live_session(sample_rate)?;
+        match &self.diarizer {
+            Some(diarizer) => session.with_speakers(diarizer, self.max_speakers),
+            None => Ok(session),
+        }
+    }
+
+    fn live_session(&self, sample_rate: u32) -> TranscriberResult<LiveTranscription> {
         let ear = match &self.model {
             Engine::Kyutai(m) => return LiveTranscription::start(m, sample_rate),
             Engine::Whisper(m) => windowed::Ear::Whisper {

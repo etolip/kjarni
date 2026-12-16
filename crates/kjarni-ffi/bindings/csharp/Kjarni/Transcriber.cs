@@ -534,6 +534,14 @@ namespace Kjarni
         /// still change: the next push's replace them.
         /// </summary>
         public bool IsFinal { get; init; } = true;
+
+        /// <summary>
+        /// Who said it, with speakers on: numbered from 0 in the order the session's words
+        /// first name them. Null without speakers, when no one was heard, and on a word not
+        /// final that the speaker model has not heard to its end. A word stays not final
+        /// until it has, about a second, and its speaker then does not change.
+        /// </summary>
+        public int? Speaker { get; init; }
     }
 
     /// <summary>
@@ -617,6 +625,7 @@ namespace Kjarni
                         w.Text == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(w.Text) ?? "", w.Start)
                     {
                         IsFinal = w.IsFinal,
+                        Speaker = w.Speaker >= 0 ? w.Speaker : null,
                     };
                 }
                 return words;

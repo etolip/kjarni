@@ -21,9 +21,14 @@ pub async fn run(
     language: Option<&str>,
     device: Option<&str>,
     gpu: bool,
+    speakers: bool,
+    max_speakers: Option<usize>,
     quiet: bool,
 ) -> Result<()> {
-    let mut builder = Transcriber::builder(model);
+    let mut builder = Transcriber::builder(model).speakers(speakers);
+    if let Some(n) = max_speakers {
+        builder = builder.max_speakers(n);
+    }
     if let Some(path) = model_path {
         builder = builder.model_path(path);
     }
@@ -98,14 +103,17 @@ fn listen(
     out.end()
 }
 
-/// Writes words as they come, a sentence to a line. With `tentative`, the
-/// words not yet final follow in grey and are rewritten by the next print.
+/// Writes words as they come, a sentence to a line, and a line labelled
+/// `Speaker N:` where the speaker changes. With `tentative`, the words not
+/// yet final follow in grey and are rewritten by the next print.
 #[derive(Default)]
 struct Printer {
     mid_line: bool,
     tentative: bool,
     /// Whether grey words follow the cursor's saved place.
     shown: bool,
+    /// The speaker of the last final word written.
+    speaker: Option<usize>,
 }
 
 const SAVE_CURSOR: &str = "\x1b7";
@@ -126,17 +134,26 @@ impl Printer {
             write!(out, "{RESTORE_AND_CLEAR}")?;
             self.shown = false;
         }
-        let finals = words.iter().filter(|w| w.is_final);
-        // A word from the model can hold more than one, such as "crêpes. Pour".
-        for word in finals.flat_map(|w| w.text.split_whitespace()) {
-            if self.mid_line {
-                write!(out, " ")?;
+        for live in words.iter().filter(|w| w.is_final) {
+            if live.speaker.is_some() && live.speaker != self.speaker {
+                if self.mid_line {
+                    writeln!(out)?;
+                }
+                self.speaker = live.speaker;
+                write!(out, "Speaker {}:", live.speaker.unwrap_or(0) + 1)?;
+                self.mid_line = true;
             }
-            write!(out, "{word}")?;
-            self.mid_line = true;
-            if word.ends_with(['.', '?', '!']) {
-                writeln!(out)?;
-                self.mid_line = false;
+            // A word from the model can hold more than one, such as "crêpes. Pour".
+            for word in live.text.split_whitespace() {
+                if self.mid_line {
+                    write!(out, " ")?;
+                }
+                write!(out, "{word}")?;
+                self.mid_line = true;
+                if word.ends_with(['.', '?', '!']) {
+                    writeln!(out)?;
+                    self.mid_line = false;
+                }
             }
         }
         let tentative: Vec<&str> = words
@@ -180,6 +197,7 @@ mod tests {
                 text: t.to_string(),
                 start: 0.0,
                 is_final: true,
+                speaker: None,
             })
             .collect()
     }
@@ -243,5 +261,38 @@ mod tests {
             "Bonjour, nous allons préparer des crêpes.\nPour cela?\nOui"
         );
         assert!(printer.mid_line);
+    }
+
+    /// With speakers, a line labelled `Speaker N:` opens where the speaker
+    /// changes, also inside a sentence, and words without a speaker go on
+    /// the line they are on.
+    #[test]
+    fn printer_opens_a_line_for_each_new_speaker() {
+        let said = |texts: &[&str], speaker: Option<usize>| {
+            let mut w = words(texts);
+            for w in &mut w {
+                w.speaker = speaker;
+            }
+            w
+        };
+        let mut printer = Printer::default();
+        let mut out = Vec::new();
+        printer
+            .write(&mut out, &said(&["Ask", "not."], Some(0)))
+            .unwrap();
+        printer
+            .write(&mut out, &said(&["Four", "score"], Some(1)))
+            .unwrap();
+        printer.write(&mut out, &said(&["and"], None)).unwrap();
+        printer
+            .write(&mut out, &said(&["seven", "years"], Some(1)))
+            .unwrap();
+        printer
+            .write(&mut out, &said(&["And", "so"], Some(0)))
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "Speaker 1: Ask not.\nSpeaker 2: Four score and seven years\nSpeaker 1: And so"
+        );
     }
 }

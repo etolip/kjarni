@@ -1212,6 +1212,12 @@ struct LiveWord {
     /// Whether the word is settled. Words that are not come last in a push and
     /// may still change: the next push's replace them.
     bool is_final = true;
+    /// Who said it, with `TranscriberOptions::speakers`: numbered from 0 in the
+    /// order the session's words first name them. Empty without speakers, when
+    /// no one was heard, and on a word not final that the speaker model has not
+    /// heard to its end. A word stays not final until it has, about a second,
+    /// and its speaker then does not change.
+    std::optional<int> speaker;
 };
 
 /// A transcription fed audio as it is recorded, from `Transcriber::live`.
@@ -1248,7 +1254,8 @@ private:
         out.reserve(raw.len);
         for (std::size_t i = 0; i < raw.len; ++i) {
             const auto& w = raw.words[i];
-            out.push_back({w.text ? w.text : "", w.start, w.is_final});
+            out.push_back({w.text ? w.text : "", w.start, w.is_final,
+                           w.speaker >= 0 ? std::optional<int>(w.speaker) : std::nullopt});
         }
         return out;
     }

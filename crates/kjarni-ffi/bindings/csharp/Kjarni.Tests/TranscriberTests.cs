@@ -127,6 +127,36 @@ namespace Kjarni.Tests
             Assert.Equal(words.Select(w => w.Start).OrderBy(s => s), words.Select(w => w.Start));
         }
 
+        /// <summary>
+        /// One voice with speakers on: every final word is speaker 0, and words wait as
+        /// not final until the speaker model has heard them.
+        /// </summary>
+        [SkippableFact]
+        public void LiveSpeakersLabelEachFinalWord()
+        {
+            Heavy.SkipIfSet();
+            var (samples, rate) = ReadWav(Fixtures.SpeechWav);
+            using var transcriber = new Transcriber("kyutai-stt-1b-en-fr", quiet: true, speakers: true);
+            var finals = new List<LiveWord>();
+            int waiting = 0;
+            using (var live = transcriber.Live(rate))
+            {
+                int block = rate / 50;
+                for (int i = 0; i < samples.Length; i += block)
+                {
+                    var got = live.Push(samples.AsSpan(i, Math.Min(block, samples.Length - i)));
+                    waiting += got.Count(w => !w.IsFinal);
+                    finals.AddRange(got.Where(w => w.IsFinal));
+                }
+                finals.AddRange(live.Finish());
+            }
+            Assert.Equal(
+                "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+                string.Join(" ", finals.Select(w => w.Text)));
+            Assert.All(finals, w => Assert.Equal(0, w.Speaker));
+            Assert.True(waiting > 0, "no word waited for its speaker");
+        }
+
         [SkippableFact]
         public void LiveRejectsBadInputAndUseAfterDispose()
         {

@@ -340,6 +340,23 @@ class LiveTranscriptionTest(unittest.TestCase):
         self.assertGreater(pushes_with_words, 5)
         self.assertEqual([w.start for w in words], sorted(w.start for w in words))
 
+    def test_speakers_label_each_final_word(self):
+        # One voice: every final word is speaker 0, and words wait as not final
+        # until the speaker model has heard them.
+        transcriber = Transcriber("kyutai-stt-1b-en-fr", quiet=True, speakers=True)
+        samples, rate = _wav_samples(SPEECH_WAV)
+        block = rate // 50
+        finals, waiting = [], 0
+        with transcriber.live(rate) as live:
+            for i in range(0, len(samples), block):
+                got = live.push(array.array("f", samples[i:i + block]))
+                waiting += sum(not w.is_final for w in got)
+                finals += [w for w in got if w.is_final]
+            finals += live.finish()
+        self.assertEqual(" ".join(w.text for w in finals), KENNEDY)
+        self.assertEqual({w.speaker for w in finals}, {0})
+        self.assertGreater(waiting, 0)
+
     def test_closed_and_bad_input(self):
         with self.assertRaises(ValueError):
             self.transcriber.live(0)

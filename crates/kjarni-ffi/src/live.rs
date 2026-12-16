@@ -29,6 +29,12 @@ pub struct KjarniLiveWord {
     /// Whether the word is settled. The words that are not come last in a
     /// push and may still change: the next push's replace them.
     pub is_final: bool,
+    /// Who said it, with `speakers` on: numbered from 0 in the order the
+    /// session's words first name them. -1 without `speakers`, when no one
+    /// was heard, and on a word not final that the diarizer has not heard to
+    /// its end yet. A final word's speaker does not change. It sits in what
+    /// was padding, so the struct's size and other fields are as in 0.9.2.
+    pub speaker: i8,
     pub text: *mut c_char,
 }
 
@@ -57,6 +63,7 @@ impl KjarniLiveWords {
             .map(|w| KjarniLiveWord {
                 start: w.start,
                 is_final: w.is_final,
+                speaker: w.speaker.map_or(-1, |s| i8::try_from(s).unwrap_or(i8::MAX)),
                 // Interior NULs are dropped rather than ending the string early.
                 text: CString::new(w.text.replace('\0', ""))
                     .expect("NULs removed")
@@ -94,7 +101,9 @@ pub unsafe extern "C" fn kjarni_live_words_free(words: KjarniLiveWords) {
 
 /// Start a live transcription: mono samples at `sample_rate`, pushed as they
 /// are recorded. Kyutai's words are final as they come; Whisper's and
-/// Qwen3-ASR's come tentative first, and final a second or more later.
+/// Qwen3-ASR's come tentative first, and final a second or more later. With
+/// the transcriber's `speakers` on, each word gets a speaker, and a word stays
+/// not final until the diarizer has heard to its end, about a second.
 ///
 /// The session keeps the model loaded, so the transcriber may be freed first.
 /// Each session is a stream of its own: sessions and other transcriptions on
@@ -279,14 +288,16 @@ mod tests {
     /// read the flag still reads the rest.
     #[test]
     #[cfg(target_pointer_width = "64")]
-    fn the_final_flag_leaves_the_word_layout_as_it_was() {
+    fn the_final_flag_and_speaker_leave_the_word_layout_as_it_was() {
         assert_eq!(std::mem::size_of::<KjarniLiveWord>(), 16);
         assert_eq!(std::mem::offset_of!(KjarniLiveWord, start), 0);
         assert_eq!(std::mem::offset_of!(KjarniLiveWord, is_final), 4);
+        assert_eq!(std::mem::offset_of!(KjarniLiveWord, speaker), 5);
         assert_eq!(std::mem::offset_of!(KjarniLiveWord, text), 8);
     }
 
-    /// Words cross as C strings with their times, and free cleanly.
+    /// Words cross as C strings with their times and speakers, and free
+    /// cleanly.
     #[test]
     fn words_cross_with_their_times() {
         let words = KjarniLiveWords::from_words(vec![
@@ -294,11 +305,13 @@ mod tests {
                 text: "Bonjour,".into(),
                 start: 0.5,
                 is_final: true,
+                speaker: Some(1),
             },
             LiveWord {
                 text: "crê\0pes.".into(),
                 start: 1.25,
                 is_final: false,
+                speaker: None,
             },
         ]);
         unsafe {
@@ -307,6 +320,7 @@ mod tests {
             assert_eq!(got[0].start, 0.5);
             assert!(got[0].is_final);
             assert!(!got[1].is_final);
+            assert_eq!((got[0].speaker, got[1].speaker), (1, -1));
             assert_eq!(
                 std::ffi::CStr::from_ptr(got[0].text).to_str(),
                 Ok("Bonjour,")

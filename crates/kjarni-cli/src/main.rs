@@ -362,6 +362,8 @@ async fn main() -> Result<()> {
             language,
             device,
             gpu,
+            speakers,
+            max_speakers,
             quiet,
         } => {
             commands::listen::run(
@@ -370,6 +372,8 @@ async fn main() -> Result<()> {
                 language.as_deref(),
                 device.as_deref(),
                 gpu,
+                speakers || max_speakers.is_some(),
+                max_speakers,
                 quiet,
             )
             .await
