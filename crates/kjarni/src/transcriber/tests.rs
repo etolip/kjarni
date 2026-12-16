@@ -776,6 +776,75 @@ mod tests {
         );
     }
 
+    /// With word times, Qwen3-ForcedAligner times Qwen3-ASR's words. These are
+    /// the times transformers' aligner gives for this transcript; the segment
+    /// runs from the first word to the last.
+    #[tokio::test]
+    #[ignore = "downloads qwen3-asr-0.6b and qwen3-forced-aligner-0.6b"]
+    async fn qwen3_asr_words_are_timed_by_the_aligner() {
+        const TIMES: [(&str, f32, f32); 22] = [
+            ("And", 0.32, 0.56),
+            (" so,", 0.64, 0.96),
+            (" my", 0.96, 1.28),
+            (" fellow", 1.36, 1.68),
+            (" Americans,", 1.68, 2.16),
+            (" ask", 3.28, 3.68),
+            (" not", 4.0, 4.32),
+            (" what", 5.36, 5.6),
+            (" your", 5.6, 5.92),
+            (" country", 5.92, 6.4),
+            (" can", 6.4, 6.64),
+            (" do", 6.64, 6.88),
+            (" for", 6.96, 7.04),
+            (" you;", 7.04, 7.52),
+            (" ask", 8.16, 8.48),
+            (" what", 8.64, 8.8),
+            (" you", 8.8, 9.2),
+            (" can", 9.2, 9.44),
+            (" do", 9.44, 9.6),
+            (" for", 9.68, 9.76),
+            (" your", 9.76, 10.0),
+            (" country.", 10.08, 10.48),
+        ];
+        let transcriber = Transcriber::builder("qwen3-asr-0.6b")
+            .cpu()
+            .word_timestamps(true)
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let result = transcriber.transcribe_file(speech_fixture()).unwrap();
+        assert_eq!(result.text, KENNEDY);
+        let [segment] = result.segments.as_slice() else {
+            panic!("{:?}", result.segments)
+        };
+        let got: Vec<(&str, f32, f32)> = segment
+            .words
+            .iter()
+            .map(|w| (w.text.as_str(), w.start, w.end))
+            .collect();
+        assert_eq!(got, TIMES);
+        assert_eq!((segment.start, segment.end), (0.32, 10.48));
+
+        // A long recording's pieces are timed from where each starts.
+        let result = transcriber
+            .with_settings(None, Task::Transcribe, true)
+            .unwrap()
+            .transcribe_file(gettysburg_fixture())
+            .unwrap();
+        assert!(result.segments.len() >= 3, "{:?}", result.segments);
+        let mut last = 0.0;
+        for s in &result.segments {
+            let joined: String = s.words.iter().map(|w| w.text.as_str()).collect();
+            assert_eq!(joined, s.text);
+            for w in &s.words {
+                assert!(w.start >= last && w.end >= w.start, "{s:?}");
+                last = w.start;
+            }
+        }
+        assert!(last > 35.0, "{last}");
+    }
+
     /// Settings Qwen3-ASR cannot honour fail before anything downloads.
     #[tokio::test]
     async fn qwen3_asr_refuses_translation_and_unknown_languages() {

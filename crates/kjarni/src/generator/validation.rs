@@ -44,6 +44,16 @@ pub fn validate_for_generation(model_type: ModelType) -> GeneratorResult<()> {
             ));
         }
 
+        ModelArchitecture::Qwen3ForcedAligner => {
+            return Err(GeneratorError::InvalidModel(
+                cli_name.to_string(),
+                format!(
+                    "{} times the words of a transcript and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            ));
+        }
+
         ModelArchitecture::Kokoro => {
             return Err(GeneratorError::InvalidModel(
                 cli_name.to_string(),

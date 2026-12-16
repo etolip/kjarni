@@ -113,7 +113,10 @@ impl TranscriberBuilder {
     /// and an end. Whisper times its words from the attention of its decoder,
     /// as OpenAI's own transcribe does, and gives each a probability. Kyutai
     /// hears each word's start, and a word ends where the next begins.
-    /// Qwen3-ASR does not time its words.
+    /// Qwen3-ASR's words are timed by Qwen3-ForcedAligner (0.6B parameters,
+    /// downloaded on first use, run on the CPU) in Chinese, Cantonese,
+    /// English, French, German, Italian, Portuguese, Russian and Spanish; in
+    /// other languages its segments have no words.
     pub fn word_timestamps(mut self, enabled: bool) -> Self {
         self.word_timestamps = enabled;
         self
@@ -125,7 +128,8 @@ impl TranscriberBuilder {
     /// [`timestamps`](Self::timestamps) and
     /// [`word_timestamps`](Self::word_timestamps), and a segment is split
     /// where its speaker changes. Where words have no times, as with
-    /// Qwen3-ASR, a whole segment gets the speaker heard most during it.
+    /// Qwen3-ASR in a language its aligner does not time, a whole segment
+    /// gets the speaker heard most during it.
     pub fn speakers(mut self, enabled: bool) -> Self {
         self.speakers = enabled;
         self
@@ -326,6 +330,11 @@ impl TranscriberBuilder {
         } else {
             None
         };
+        let aligner = if qwen && (self.word_timestamps || self.speakers) {
+            Some(super::Aligner::load(self.quiet).await?)
+        } else {
+            None
+        };
 
         let carry_prompt = self.carry_prompt;
         Ok(Transcriber::new(
@@ -343,7 +352,8 @@ impl TranscriberBuilder {
             self.quiet,
             self.progress_callback,
         )
-        .with_carry_prompt(carry_prompt))
+        .with_carry_prompt(carry_prompt)
+        .with_aligner(aligner.as_ref()))
     }
 }
 

@@ -2,6 +2,18 @@
 
 ## 0.9.3
 
+- **Qwen3-ASR times its words** (#291). With word times or speakers, a
+  Qwen3-ASR transcriber loads Qwen3-ForcedAligner 0.6B (on the CPU,
+  downloaded on first use) and each segment carries its words with their
+  start and end, as transformers' aligner gives them; the segment then runs
+  from its first word to its last. Chinese, Cantonese, English, French,
+  German, Italian, Portuguese, Russian and Spanish are timed; in other
+  languages, Japanese and Korean among them, segments have no words as
+  before. Speakers are then told apart word by word. `Aligner` and
+  `Transcriber::with_aligner` share one aligner between transcribers, and
+  `kjarni serve` loads it for the first Qwen3-ASR request that asks for
+  word timestamps.
+
 - **Live transcription with Whisper and Qwen3-ASR** (#175). `live()`,
   `kjarni listen` and `/v1/audio/live` take any speech model. These hear the
   speech since the last pause again each time more arrives; a word is final

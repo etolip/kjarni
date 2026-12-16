@@ -220,8 +220,10 @@ impl LoadedLMHead {
             logits_2d += &bias.slice(s![0, ..]);
         }
 
+        // The head's own width: a classifier head's, not the vocabulary's.
+        let outputs = logits_2d.ncols();
         let result = logits_2d
-            .into_shape_with_order((batch, seq, self.vocab_size))
+            .into_shape_with_order((batch, seq, outputs))
             .map_err(|e| anyhow!("shape error: {}", e));
 
         let d_total = t_total.elapsed();

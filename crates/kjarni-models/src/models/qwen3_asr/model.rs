@@ -417,6 +417,41 @@ impl Qwen3AsrModel {
     }
 }
 
+impl Qwen3AsrModel {
+    /// One pass over `ids`, whose `audio_start..` rows take `audio`, and the
+    /// head's choice at each of `rows`: for a classifier head such as
+    /// Qwen3-ForcedAligner's, the class predicted at that position. On the CPU.
+    pub fn classify_rows(
+        &self,
+        ids: &[u32],
+        audio_start: usize,
+        audio: &Array2<f32>,
+        rows: &[usize],
+    ) -> Result<Vec<u32>> {
+        let ops = self
+            .decoder
+            .decoder_cpu_ops()
+            .ok_or_else(|| anyhow!("the decoder has no CPU path"))?;
+        let tokens = Array2::from_shape_vec((1, ids.len()), ids.to_vec())?;
+        let mut hidden = ops.embed(&tokens, 0)?;
+        hidden
+            .slice_mut(s![0, audio_start..audio_start + audio.nrows(), ..])
+            .assign(audio);
+        let mask = ops.get_attention_mask(ids.len(), 0)?;
+        let out = ops
+            .decoder()
+            .forward(&hidden, &mask, 0, None)
+            .context("the decoder")?;
+        let picked = out.select(Axis(1), rows);
+        let logits = ops.project_to_logits(&picked).context("the head")?;
+        Ok(logits
+            .index_axis(Axis(0), 0)
+            .outer_iter()
+            .map(|row| argmax(row.iter().copied()))
+            .collect())
+    }
+}
+
 /// The index of the largest value, the first of equal ones.
 fn argmax(values: impl Iterator<Item = f32>) -> u32 {
     values

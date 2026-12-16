@@ -90,6 +90,16 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
             });
         }
 
+        ModelArchitecture::Qwen3ForcedAligner => {
+            return Err(ChatError::IncompatibleModel {
+                model: cli_name.to_string(),
+                reason: format!(
+                    "Model architecture '{}' times the words of a transcript and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            });
+        }
+
         ModelArchitecture::Kokoro => {
             return Err(ChatError::IncompatibleModel {
                 model: cli_name.to_string(),
@@ -140,6 +150,7 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
         // These shouldn't happen given the architecture check above, but be explicit
         ModelTask::Embedding
         | ModelTask::SpeakerDiarization
+        | ModelTask::ForcedAlignment
         | ModelTask::TextToSpeech
         | ModelTask::ImageEmbedding
         | ModelTask::ReRanking
