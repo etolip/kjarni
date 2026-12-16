@@ -3,8 +3,12 @@
 //!
 //! The client sends binary messages of mono samples, at the `sample_rate` and
 //! `encoding` of the URL's query, any number at a time. The server answers
-//! each word as `{"type":"word","text":"...","start":0.56}`, `start` in
-//! seconds from the start of the audio. To end, the client sends
+//! each final word as `{"type":"word","text":"...","start":0.56}`, `start` in
+//! seconds from the start of the audio. Whisper and Qwen3-ASR also hear words
+//! that may still change; whenever those change the server sends them all as
+//! `{"type":"tentative","words":[{"text":"...","start":0.9}]}`, which replaces
+//! the last such message, with an empty list once they are final. To end, the
+//! client sends
 //! `{"type":"finish"}`; the server sends the remaining words, then
 //! `{"type":"done","duration":12.5}`, and closes. Any failure is sent as
 //! `{"type":"error","message":"..."}` before the server closes.
@@ -23,7 +27,7 @@ use super::AppState;
 use super::error::ApiError;
 use super::models::resolve;
 
-/// The streaming model a request naming none gets.
+/// The model a request naming none gets.
 pub const DEFAULT_LIVE_MODEL: &str = "kyutai-stt-1b-en-fr";
 
 #[derive(Debug, Deserialize)]
@@ -89,7 +93,7 @@ pub async fn live(
         ));
     }
     let transcriber = state.models.transcriber(&name).await?;
-    // Started before the upgrade, so a model that can't stream, or one with
+    // Started before the upgrade, so a model that can't run live, or one with
     // every stream in use, is an HTTP error the client can read.
     let session = transcriber.live(rate).map_err(|e| {
         let message = e.to_string();
@@ -107,6 +111,7 @@ pub async fn live(
 }
 
 async fn serve(mut socket: WebSocket, mut session: LiveTranscription, encoding: Encoding) {
+    let mut shown = Vec::new();
     while let Some(message) = socket.recv().await {
         let message = match message {
             Ok(m) => m,
@@ -121,7 +126,7 @@ async fn serve(mut socket: WebSocket, mut session: LiveTranscription, encoding: 
                 let words = tokio::task::block_in_place(|| session.push(&samples));
                 match words {
                     Ok(words) => {
-                        if send_words(&mut socket, words).await.is_err() {
+                        if send_words(&mut socket, words, &mut shown).await.is_err() {
                             return;
                         }
                     }
@@ -143,7 +148,7 @@ async fn serve(mut socket: WebSocket, mut session: LiveTranscription, encoding: 
                 let words = tokio::task::block_in_place(|| session.finish());
                 match words {
                     Ok(words) => {
-                        if send_words(&mut socket, words).await.is_ok() {
+                        if send_words(&mut socket, words, &mut shown).await.is_ok() {
                             let done = json!({ "type": "done", "duration": duration });
                             let _ = socket.send(Message::Text(done.to_string().into())).await;
                         }
@@ -161,9 +166,14 @@ async fn serve(mut socket: WebSocket, mut session: LiveTranscription, encoding: 
     }
 }
 
-async fn send_words(socket: &mut WebSocket, words: Vec<LiveWord>) -> Result<(), axum::Error> {
-    for word in words {
-        let message = json!({ "type": "word", "text": word.text, "start": word.start });
+/// Sends the final words in `words`, then the tentative ones if they differ
+/// from `shown`, the ones sent last.
+async fn send_words(
+    socket: &mut WebSocket,
+    words: Vec<LiveWord>,
+    shown: &mut Vec<LiveWord>,
+) -> Result<(), axum::Error> {
+    for message in messages(words, shown) {
         socket
             .send(Message::Text(message.to_string().into()))
             .await?;
@@ -171,8 +181,64 @@ async fn send_words(socket: &mut WebSocket, words: Vec<LiveWord>) -> Result<(), 
     Ok(())
 }
 
+fn messages(words: Vec<LiveWord>, shown: &mut Vec<LiveWord>) -> Vec<serde_json::Value> {
+    let (finals, tentative): (Vec<_>, Vec<_>) = words.into_iter().partition(|w| w.is_final);
+    let mut out: Vec<serde_json::Value> = finals
+        .iter()
+        .map(|w| json!({ "type": "word", "text": w.text, "start": w.start }))
+        .collect();
+    if tentative != *shown {
+        let list: Vec<_> = tentative
+            .iter()
+            .map(|w| json!({ "text": w.text, "start": w.start }))
+            .collect();
+        out.push(json!({ "type": "tentative", "words": list }));
+        *shown = tentative;
+    }
+    out
+}
+
 async fn fail(socket: &mut WebSocket, message: &str) -> Result<(), axum::Error> {
     let error = json!({ "type": "error", "message": message });
     socket.send(Message::Text(error.to_string().into())).await?;
     socket.send(Message::Close(None)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(text: &str, start: f32, is_final: bool) -> LiveWord {
+        LiveWord {
+            text: text.into(),
+            start,
+            is_final,
+        }
+    }
+
+    /// Final words go one by one; tentative ones as a list when they change,
+    /// and an empty list once none are left.
+    #[test]
+    fn tentative_words_are_sent_when_they_change() {
+        let mut shown = Vec::new();
+        let sent = |words, shown: &mut Vec<LiveWord>| -> Vec<String> {
+            messages(words, shown)
+                .iter()
+                .map(|m| m.to_string())
+                .collect()
+        };
+        assert_eq!(
+            sent(vec![word("Four", 0.5, false)], &mut shown),
+            [r#"{"type":"tentative","words":[{"text":"Four","start":0.5}]}"#]
+        );
+        assert!(sent(vec![word("Four", 0.5, false)], &mut shown).is_empty());
+        assert_eq!(
+            sent(vec![word("Four", 0.5, true)], &mut shown),
+            [
+                r#"{"type":"word","text":"Four","start":0.5}"#,
+                r#"{"type":"tentative","words":[]}"#
+            ]
+        );
+        assert!(sent(vec![], &mut shown).is_empty());
+    }
 }

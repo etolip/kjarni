@@ -518,6 +518,34 @@ void test_index_sync() {
        "only the changed file's new text is found");
 }
 
+/// The fixture, a 16-bit mono WAV, as floats in -1..1, and its rate.
+static std::pair<std::vector<float>, std::uint32_t> read_wav(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto u32 = [&](std::size_t at) {
+        std::uint32_t v = 0;
+        std::memcpy(&v, bytes.data() + at, 4);
+        return v;
+    };
+    std::uint32_t rate = 0;
+    for (std::size_t pos = 12; pos + 8 <= bytes.size();) {
+        const std::string id(bytes.data() + pos, 4);
+        const std::uint32_t size = u32(pos + 4);
+        if (id == "fmt ") rate = u32(pos + 12);
+        if (id == "data") {
+            std::vector<float> samples(size / 2);
+            for (std::size_t i = 0; i < samples.size(); ++i) {
+                std::int16_t v = 0;
+                std::memcpy(&v, bytes.data() + pos + 8 + 2 * i, 2);
+                samples[i] = static_cast<float>(v) / 32768.f;
+            }
+            return {samples, rate};
+        }
+        pos += 8 + size;
+    }
+    return {{}, 0};
+}
+
 void test_transcriber() {
     section("transcriber");
 
@@ -547,9 +575,33 @@ void test_transcriber() {
     ok(!t->transcribe(silence, 0).has_value(), "a zero sample rate is rejected");
     ok(!t->transcribe_file("/no/such/file.wav").has_value(), "a missing file is an error");
 
-    auto refused = t->live(16000);
-    ok(!refused && refused.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
-       "Whisper cannot run live");
+    // Live: words come tentative, then final, the clip pushed 20 ms at a time.
+    {
+        auto [samples, rate] = read_wav(wav);
+        auto live = t->live(rate);
+        ok(live.has_value(), "Whisper runs live");
+        if (live) {
+            std::string finals;
+            int tentative_pushes = 0;
+            const std::size_t block = rate / 50;
+            auto take = [&](const std::vector<kjarni::LiveWord>& words) {
+                bool tentative = false;
+                for (const auto& w : words) {
+                    if (w.is_final) finals += (finals.empty() ? "" : " ") + w.text;
+                    else tentative = true;
+                }
+                tentative_pushes += tentative;
+            };
+            for (std::size_t i = 0; i < samples.size(); i += block) {
+                auto got = live->push(
+                    std::span<const float>(samples).subspan(i, std::min(block, samples.size() - i)));
+                if (got) take(*got);
+            }
+            if (auto rest = live->finish()) take(*rest);
+            ok(finals == "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country.", "Whisper's final live words are its transcript");
+            ok(tentative_pushes > 0, "Whisper's words come tentative first");
+        }
+    }
 
     // Whisper's words say how sure it was of each.
     auto timed = kjarni::Transcriber::create({.language = "en", .word_timestamps = true});
@@ -676,34 +728,6 @@ void test_transcription_progress() {
 
     auto again = t->transcribe_file(wav);
     ok(again && r && again->text == r->text, "it transcribes again afterwards");
-}
-
-/// The fixture, a 16-bit mono WAV, as floats in -1..1, and its rate.
-static std::pair<std::vector<float>, std::uint32_t> read_wav(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    auto u32 = [&](std::size_t at) {
-        std::uint32_t v = 0;
-        std::memcpy(&v, bytes.data() + at, 4);
-        return v;
-    };
-    std::uint32_t rate = 0;
-    for (std::size_t pos = 12; pos + 8 <= bytes.size();) {
-        const std::string id(bytes.data() + pos, 4);
-        const std::uint32_t size = u32(pos + 4);
-        if (id == "fmt ") rate = u32(pos + 12);
-        if (id == "data") {
-            std::vector<float> samples(size / 2);
-            for (std::size_t i = 0; i < samples.size(); ++i) {
-                std::int16_t v = 0;
-                std::memcpy(&v, bytes.data() + pos + 8 + 2 * i, 2);
-                samples[i] = static_cast<float>(v) / 32768.f;
-            }
-            return {samples, rate};
-        }
-        pos += 8 + size;
-    }
-    return {{}, 0};
 }
 
 // Kyutai's model is 2.4 GB, more than CI's model cache can hold beside the

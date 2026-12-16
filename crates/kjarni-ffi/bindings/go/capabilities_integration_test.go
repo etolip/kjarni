@@ -446,9 +446,45 @@ func TestLiveTranscription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTranscriber: %v", err)
 	}
-	_, err = whisper.Live(16000)
-	wantCode(t, err, ErrInvalidConfig)
+	heard, err := whisper.Live(rate)
+	if err != nil {
+		t.Fatalf("Live: %v", err)
+	}
+	var finals []string
+	tentativePushes := 0
+	for i := 0; i < len(samples); i += rate / 50 {
+		got, err := heard.Push(samples[i:min(i+rate/50, len(samples))])
+		if err != nil {
+			t.Fatalf("Push: %v", err)
+		}
+		tentative := false
+		for _, w := range got {
+			if w.IsFinal {
+				finals = append(finals, w.Text)
+			} else {
+				tentative = true
+			}
+		}
+		if tentative {
+			tentativePushes++
+		}
+	}
+	heardRest, err := heard.Finish()
+	if err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	for _, w := range heardRest {
+		finals = append(finals, w.Text)
+	}
+	heard.Close()
 	whisper.Close()
+	// whisper-small's final words with the clip pushed 20 ms at a time.
+	if got, want := strings.Join(finals, " "), "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country."; got != want {
+		t.Errorf("Whisper live = %q, want %q", got, want)
+	}
+	if tentativePushes == 0 {
+		t.Error("no push gave tentative words")
+	}
 
 	tr, err := NewTranscriber("kyutai-stt-1b-en-fr", WithQuiet(true))
 	if err != nil {

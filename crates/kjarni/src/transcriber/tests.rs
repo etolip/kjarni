@@ -1107,17 +1107,85 @@ mod tests {
         });
     }
 
-    /// Whisper and Qwen3-ASR hear whole pieces, so they cannot run live.
+    /// The Gettysburg fixture pushed a quarter second at a time: the final
+    /// words in order, and how many pushes showed tentative words.
+    fn live_gettysburg(transcriber: &Transcriber) -> (Vec<LiveWord>, usize) {
+        let config = kjarni_transformers::audio::AudioLoaderConfig {
+            target_sample_rate: 16_000,
+            ..Default::default()
+        };
+        let audio = kjarni_transformers::audio::load_audio(gettysburg_fixture(), &config)
+            .unwrap()
+            .samples;
+        let mut live = transcriber.live(16_000).unwrap();
+        let mut finals = Vec::new();
+        let mut tentative_pushes = 0;
+        for piece in audio.chunks(4_000) {
+            let got = live.push(piece).unwrap();
+            // Final words come first, then the tentative ones.
+            let n = got.iter().take_while(|w| w.is_final).count();
+            assert!(got[n..].iter().all(|w| !w.is_final));
+            tentative_pushes += usize::from(n < got.len());
+            finals.extend(got.into_iter().take(n));
+        }
+        let rest = live.finish().unwrap();
+        assert!(rest.iter().all(|w| w.is_final));
+        finals.extend(rest);
+        assert!(finals.windows(2).all(|w| w[0].start <= w[1].start));
+        (finals, tentative_pushes)
+    }
+
+    fn joined(words: &[LiveWord]) -> String {
+        words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Whisper live: the words of the whole-file transcript, final a few
+    /// seconds behind the speech, through pauses and a cut in long speech.
+    #[tokio::test]
+    #[ignore = "downloads whisper-small"]
+    async fn whisper_live_transcribes_audio_pushed_in_pieces() {
+        let transcriber = whisper_small_en().await;
+        let (finals, tentative_pushes) = live_gettysburg(&transcriber);
+        assert_eq!(
+            joined(&finals),
+            "This is a LibriVox recording. All LibriVox recordings are in the public domain. For more information or to volunteer, please visit LibriVox.org. The Gettysburg Address by Abraham Lincoln. November 19th 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty, and dedicated to the proposition that all men are created equal. Now we are in"
+        );
+        assert!(tentative_pushes > 10, "{tentative_pushes}");
+    }
+
+    /// whisper-small's final words with the Kennedy clip pushed 20 ms at a
+    /// time; the bindings' tests push it the same way and expect the same.
+    const WHISPER_LIVE_KENNEDY: &str = "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country.";
+
+    #[tokio::test]
+    #[ignore = "downloads whisper-small"]
+    async fn whisper_live_kennedy_in_20_ms_pieces() {
+        let transcriber = whisper_small_en().await;
+        let audio = fixture_at(16_000);
+        let mut live = transcriber.live(16_000).unwrap();
+        let mut finals = Vec::new();
+        for piece in audio.chunks(320) {
+            finals.extend(live.push(piece).unwrap().into_iter().filter(|w| w.is_final));
+        }
+        finals.extend(live.finish().unwrap());
+        assert_eq!(joined(&finals), WHISPER_LIVE_KENNEDY);
+    }
+
+    /// Qwen3-ASR live, its word times estimated.
     #[tokio::test]
     #[ignore = "downloads qwen3-asr-0.6b (1.6 GB)"]
-    async fn live_needs_a_streaming_model() {
-        let qwen = Transcriber::builder("qwen3-asr-0.6b")
-            .quiet()
-            .build()
-            .await
-            .unwrap();
-        let error = qwen.live(16_000).err().expect("refused");
-        assert!(error.to_string().contains("kyutai-stt-1b-en-fr"), "{error}");
+    async fn qwen3_asr_live_transcribes_audio_pushed_in_pieces() {
+        let transcriber = qwen3_asr(false).await;
+        let (finals, tentative_pushes) = live_gettysburg(&transcriber);
+        assert_eq!(
+            joined(&finals),
+            "This is a Librevox recording. All Librevox recordings are in the public domain. For more information or to volunteer, please visit librevox.org. The Gettysburg Address. By Abraham Lincoln. November nineteenth. Eighteen sixty three. Four score and seven years ago, our fathers brought forth on this continent a new nation. conceived in liberty, and dedicated to the proposition that all men are created equal. Now we are in."
+        );
+        assert!(tentative_pushes > 10, "{tentative_pushes}");
     }
 
     /// Resampled in pieces of any size, a stream is what resampling it whole

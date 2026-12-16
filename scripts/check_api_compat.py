@@ -15,7 +15,9 @@ Breaks:
 Additions pass: new functions, types, enum values, and struct fields at the
 end. A field added at the end is reported, since a C or C++ program that
 swaps in the new library without recompiling passes the struct one field
-short.
+short. So is a field added in what was padding, where the struct keeps its
+size and every other field its offset on the 64-bit targets the library is
+built for: a program built against the old header reads it as before.
 
 A deliberate break passes with `--allow-breaking` (CI sets it when the pull
 request has the `breaking` label) and an entry under Unreleased in
@@ -116,6 +118,65 @@ def parse_go(files):
     return {"funcs": funcs, "types": types}
 
 
+# Sizes of C scalar types on the 64-bit targets the library is built for;
+# each is aligned to its size.
+SCALARS = {
+    "bool": 1, "char": 1, "int8_t": 1, "uint8_t": 1, "int16_t": 2, "uint16_t": 2,
+    "int": 4, "int32_t": 4, "uint32_t": 4, "float": 4,
+    "int64_t": 8, "uint64_t": 8, "double": 8, "size_t": 8, "uintptr_t": 8, "intptr_t": 8,
+}
+
+
+def size_align(ctype, api):
+    """(size, alignment) of a C type on a 64-bit target, or None if not known."""
+    if "*" in ctype:
+        return 8, 8
+    t = squash(ctype.replace("const ", ""))
+    if t.startswith("enum ") or t in api["enums"]:
+        return 4, 4
+    if t in SCALARS:
+        return SCALARS[t], SCALARS[t]
+    if t in api["callbacks"]:
+        return 8, 8
+    name = t.removeprefix("struct ")
+    if name in api["structs"]:
+        laid = layout(api["structs"][name], api)
+        return laid and (laid[1], laid[2])
+    return None
+
+
+def layout(fields, api):
+    """(offset of each field, size, alignment) of a struct, or None."""
+    offsets, at, align = [], 0, 1
+    for field in fields:
+        m = re.match(r"(.+?)\s*\b\w+$", field)
+        known = m and size_align(m[1], api)
+        if not known:
+            return None
+        size, a = known
+        at = -(-at // a) * a
+        offsets.append(at)
+        at += size
+        align = max(align, a)
+    return offsets, -(-at // align) * align, align
+
+
+def added_in_padding(fields, now, old_api, new_api):
+    """The fields of `now` not in `fields`, if they only fill what was padding:
+    the old fields in their order, each at its old offset, and the size as it
+    was. None otherwise."""
+    it = iter(range(len(now)))
+    places = [next((i for i in it if now[i] == f), None) for f in fields]
+    if None in places:
+        return None
+    before, after = layout(fields, old_api), layout(now, new_api)
+    if not before or not after or before[1] != after[1]:
+        return None
+    if [after[0][i] for i in places] != before[0]:
+        return None
+    return [f for i, f in enumerate(now) if i not in places]
+
+
 def compare_c(old, new):
     breaks, notes = [], []
     for kind in ("functions", "callbacks"):
@@ -138,7 +199,13 @@ def compare_c(old, new):
             breaks.append(f"C struct {name} was removed")
             continue
         now = new["structs"][name]
-        if now[: len(fields)] != fields:
+        padding = now[: len(fields)] != fields and added_in_padding(fields, now, old, new)
+        if padding:
+            notes.append(
+                f"C struct {name} gained fields in what was padding ({', '.join(padding)}): "
+                "its size and every other field's offset are as they were"
+            )
+        elif now[: len(fields)] != fields:
             breaks.append(
                 f"C struct {name}: fields removed, renamed, retyped or reordered: "
                 f"{fields} -> {now}"

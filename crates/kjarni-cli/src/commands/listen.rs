@@ -69,7 +69,10 @@ fn listen(
             transcriber.model_name()
         );
     }
-    let mut out = Printer::default();
+    let mut out = Printer {
+        tentative: std::io::IsTerminal::is_terminal(&std::io::stdout()),
+        ..Printer::default()
+    };
     let mut warned = false;
     while !stop.load(Ordering::Relaxed) {
         let Some(samples) = mic.recv_timeout(Duration::from_millis(100))? else {
@@ -95,11 +98,20 @@ fn listen(
     out.end()
 }
 
-/// Writes words as they come, a sentence to a line.
+/// Writes words as they come, a sentence to a line. With `tentative`, the
+/// words not yet final follow in grey and are rewritten by the next print.
 #[derive(Default)]
 struct Printer {
     mid_line: bool,
+    tentative: bool,
+    /// Whether grey words follow the cursor's saved place.
+    shown: bool,
 }
+
+const SAVE_CURSOR: &str = "\x1b7";
+const RESTORE_AND_CLEAR: &str = "\x1b8\x1b[J";
+const GREY: &str = "\x1b[2m";
+const RESET: &str = "\x1b[0m";
 
 impl Printer {
     fn print(&mut self, words: &[LiveWord]) -> Result<()> {
@@ -110,8 +122,13 @@ impl Printer {
     }
 
     fn write(&mut self, out: &mut impl Write, words: &[LiveWord]) -> Result<()> {
+        if self.shown {
+            write!(out, "{RESTORE_AND_CLEAR}")?;
+            self.shown = false;
+        }
+        let finals = words.iter().filter(|w| w.is_final);
         // A word from the model can hold more than one, such as "crêpes. Pour".
-        for word in words.iter().flat_map(|w| w.text.split_whitespace()) {
+        for word in finals.flat_map(|w| w.text.split_whitespace()) {
             if self.mid_line {
                 write!(out, " ")?;
             }
@@ -122,12 +139,31 @@ impl Printer {
                 self.mid_line = false;
             }
         }
+        let tentative: Vec<&str> = words
+            .iter()
+            .filter(|w| !w.is_final)
+            .map(|w| w.text.as_str())
+            .collect();
+        if self.tentative && !tentative.is_empty() {
+            let gap = if self.mid_line { " " } else { "" };
+            write!(
+                out,
+                "{SAVE_CURSOR}{GREY}{gap}{}{RESET}",
+                tentative.join(" ")
+            )?;
+            self.shown = true;
+        }
         Ok(())
     }
 
     fn end(&mut self) -> Result<()> {
+        let mut stdout = std::io::stdout().lock();
+        if self.shown {
+            write!(stdout, "{RESTORE_AND_CLEAR}")?;
+            self.shown = false;
+        }
         if self.mid_line {
-            println!();
+            writeln!(stdout)?;
         }
         Ok(())
     }
@@ -143,8 +179,47 @@ mod tests {
             .map(|t| LiveWord {
                 text: t.to_string(),
                 start: 0.0,
+                is_final: true,
             })
             .collect()
+    }
+
+    fn tentative(texts: &[&str]) -> Vec<LiveWord> {
+        let mut w = words(texts);
+        for w in &mut w {
+            w.is_final = false;
+        }
+        w
+    }
+
+    /// Tentative words follow in grey on a terminal and are wiped by the next
+    /// print; elsewhere only final words are written.
+    #[test]
+    fn printer_shows_tentative_words_until_the_next_print() {
+        let first = tentative(&["Four", "score"]);
+        let mut second = words(&["Four", "score"]);
+        second.extend(tentative(&["and", "seven"]));
+        let third = words(&["and", "seven."]);
+
+        let mut printer = Printer {
+            tentative: true,
+            ..Printer::default()
+        };
+        let mut out = Vec::new();
+        for push in [&first, &second, &third] {
+            printer.write(&mut out, push).unwrap();
+        }
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "\x1b7\x1b[2mFour score\x1b[0m\x1b8\x1b[JFour score\x1b7\x1b[2m and seven\x1b[0m\x1b8\x1b[J and seven.\n"
+        );
+
+        let mut printer = Printer::default();
+        let mut out = Vec::new();
+        for push in [&first, &second, &third] {
+            printer.write(&mut out, push).unwrap();
+        }
+        assert_eq!(String::from_utf8(out).unwrap(), "Four score and seven.\n");
     }
 
     /// A sentence to a line, across pushes, including a sentence that ends

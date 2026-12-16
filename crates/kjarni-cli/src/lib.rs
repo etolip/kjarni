@@ -664,15 +664,17 @@ pub enum Commands {
 
     /// Transcribe the microphone live, word by word, until Ctrl-C
     Listen {
-        /// A streaming speech model
+        /// Speech model. Kyutai's words come final, half a second behind;
+        /// Whisper's and Qwen3-ASR's come grey first and settle a few
+        /// seconds behind.
         #[arg(short, long, default_value = "kyutai-stt-1b-en-fr")]
         model: String,
 
-        /// Load a Kyutai STT model from a folder instead of the registry
+        /// Load the speech model from a folder instead of the registry
         #[arg(long, value_name = "DIR")]
         model_path: Option<String>,
 
-        /// Language code, one of the model's (en or fr). Omit to hear either.
+        /// Language code, one the model knows. Omit to detect it.
         #[arg(short, long)]
         language: Option<String>,
 

@@ -1209,6 +1209,9 @@ inline Result<std::string> format_transcript(const Transcript& t) {
 struct LiveWord {
     std::string text;
     float start{};
+    /// Whether the word is settled. Words that are not come last in a push and
+    /// may still change: the next push's replace them.
+    bool is_final = true;
 };
 
 /// A transcription fed audio as it is recorded, from `Transcriber::live`.
@@ -1244,7 +1247,8 @@ private:
         std::vector<LiveWord> out;
         out.reserve(raw.len);
         for (std::size_t i = 0; i < raw.len; ++i) {
-            out.push_back({raw.words[i].text ? raw.words[i].text : "", raw.words[i].start});
+            const auto& w = raw.words[i];
+            out.push_back({w.text ? w.text : "", w.start, w.is_final});
         }
         return out;
     }
@@ -1355,8 +1359,11 @@ public:
     }
 
     /// Starts transcribing audio as it is recorded, such as from a microphone:
-    /// push mono samples at `sample_rate` as they arrive. Needs a streaming
-    /// Kyutai model, such as "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR are an error.
+    /// push mono samples at `sample_rate` as they arrive. A Kyutai model, such
+    /// as "kyutai-stt-1b-en-fr", gives each word once, final. Whisper and
+    /// Qwen3-ASR give words tentative first and final a second or more later: a
+    /// push returns the newly final words, then the tentative ones, which
+    /// replace the previous push's.
     [[nodiscard]] Result<LiveTranscription> live(std::uint32_t sample_rate) const {
         KjarniLiveTranscription* raw = nullptr;
         if (auto e = detail::check(kjarni_transcriber_live(handle_.get(), sample_rate, &raw)); !e) {

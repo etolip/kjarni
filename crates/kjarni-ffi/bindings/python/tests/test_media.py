@@ -283,10 +283,18 @@ class TranscriberTest(unittest.TestCase):
         from_buffer = self.transcriber.transcribe(array.array("f", [0.0] * 8000), 8000)
         self.assertEqual(from_list.text, from_buffer.text)
 
-    def test_live_needs_a_streaming_model(self):
-        with self.assertRaises(KjarniException) as caught:
-            self.transcriber.live(16000)
-        self.assertIn("kyutai-stt-1b-en-fr", str(caught.exception))
+    def test_live_words_come_tentative_then_final(self):
+        samples, rate = _wav_samples(SPEECH_WAV)
+        block = rate // 50
+        finals, tentative_pushes = [], 0
+        with self.transcriber.live(rate) as live:
+            for i in range(0, len(samples), block):
+                got = live.push(array.array("f", samples[i:i + block]))
+                tentative_pushes += any(not w.is_final for w in got)
+                finals += [w for w in got if w.is_final]
+            finals += live.finish()
+        self.assertEqual(" ".join(w.text for w in finals), WHISPER_LIVE_KENNEDY)
+        self.assertGreater(tentative_pushes, 0)
 
     def test_bad_input(self):
         with self.assertRaises(ValueError):
@@ -294,6 +302,9 @@ class TranscriberTest(unittest.TestCase):
         with self.assertRaises(KjarniException):
             self.transcriber.transcribe_file("/no/such/file.wav")
 
+
+#: whisper-small's final words with the Kennedy clip pushed 20 ms at a time.
+WHISPER_LIVE_KENNEDY = "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country."
 
 KENNEDY = ("And so, my fellow Americans, ask not what your country can do for you. "
            "Ask what you can do for your country.")

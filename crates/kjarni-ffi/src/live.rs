@@ -2,8 +2,9 @@
 //! back as they are heard.
 //!
 //! The host records the microphone itself and pushes mono samples at the rate
-//! it records at; the session resamples them. It needs a streaming model,
-//! `kyutai-stt-1b-en-fr`.
+//! it records at; the session resamples them. Any speech model works: Kyutai
+//! hears as the audio comes, and Whisper and Qwen3-ASR hear the speech since
+//! the last pause again as it grows.
 
 use std::ffi::{CString, c_char};
 use std::ptr;
@@ -25,6 +26,9 @@ pub struct KjarniLiveTranscription {
 pub struct KjarniLiveWord {
     /// When it was spoken, in seconds from the start of the session.
     pub start: f32,
+    /// Whether the word is settled. The words that are not come last in a
+    /// push and may still change: the next push's replace them.
+    pub is_final: bool,
     pub text: *mut c_char,
 }
 
@@ -52,6 +56,7 @@ impl KjarniLiveWords {
             .into_iter()
             .map(|w| KjarniLiveWord {
                 start: w.start,
+                is_final: w.is_final,
                 // Interior NULs are dropped rather than ending the string early.
                 text: CString::new(w.text.replace('\0', ""))
                     .expect("NULs removed")
@@ -88,8 +93,8 @@ pub unsafe extern "C" fn kjarni_live_words_free(words: KjarniLiveWords) {
 }
 
 /// Start a live transcription: mono samples at `sample_rate`, pushed as they
-/// are recorded. The model must be a streaming one (`kyutai-stt-1b-en-fr`);
-/// Whisper and Qwen3-ASR are `KJARNI_ERROR_CODE_INVALID_CONFIG`.
+/// are recorded. Kyutai's words are final as they come; Whisper's and
+/// Qwen3-ASR's come tentative first, and final a second or more later.
 ///
 /// The session keeps the model loaded, so the transcriber may be freed first.
 /// Each session is a stream of its own: sessions and other transcriptions on
@@ -269,6 +274,18 @@ mod tests {
         }
     }
 
+    /// `is_final` sits in the padding after `start`: a word is as big as it
+    /// was without it, and `text` is where it was, so a binding that does not
+    /// read the flag still reads the rest.
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn the_final_flag_leaves_the_word_layout_as_it_was() {
+        assert_eq!(std::mem::size_of::<KjarniLiveWord>(), 16);
+        assert_eq!(std::mem::offset_of!(KjarniLiveWord, start), 0);
+        assert_eq!(std::mem::offset_of!(KjarniLiveWord, is_final), 4);
+        assert_eq!(std::mem::offset_of!(KjarniLiveWord, text), 8);
+    }
+
     /// Words cross as C strings with their times, and free cleanly.
     #[test]
     fn words_cross_with_their_times() {
@@ -276,16 +293,20 @@ mod tests {
             LiveWord {
                 text: "Bonjour,".into(),
                 start: 0.5,
+                is_final: true,
             },
             LiveWord {
                 text: "crê\0pes.".into(),
                 start: 1.25,
+                is_final: false,
             },
         ]);
         unsafe {
             assert_eq!(words.len, 2);
             let got = std::slice::from_raw_parts(words.words, words.len);
             assert_eq!(got[0].start, 0.5);
+            assert!(got[0].is_final);
+            assert!(!got[1].is_final);
             assert_eq!(
                 std::ffi::CStr::from_ptr(got[0].text).to_str(),
                 Ok("Bonjour,")
