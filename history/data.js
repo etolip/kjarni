@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797428671904,
+  "lastUpdate": 1797430147066,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10668,6 +10668,66 @@ window.BENCHMARK_DATA = {
             "value": 26.78,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "91908696b42bf5c9878bd1bec0b78506fb2e945d",
+          "message": "Faster Whisper on the GPU (#477) (#478)\n\nOne-token linear layers with f32 weights go to the wide kernel, which reads\neach weight row with the whole workgroup, instead of one thread per output.\nAttention matmuls with 64 or more rows and columns use a 64x64 register-tiled\nkernel. whisper-small, one 30 s window: encoder 421 -> 255 ms, decode about\n40 -> 13 ms per token. Adds a GPU profiling example for Whisper.",
+          "timestamp": "2026-12-16T13:22:42Z",
+          "tree_id": "db402a2544718c2c74dfad205dbeb088b830f836",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/91908696b42bf5c9878bd1bec0b78506fb2e945d"
+        },
+        "date": 1797430146150,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 441.16,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.992"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 45.1,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.012"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 330.74,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.964"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 19.66,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.991"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 524.96,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.004"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 23.85,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.009"
           }
         ]
       }
