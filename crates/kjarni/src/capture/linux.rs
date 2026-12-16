@@ -211,18 +211,19 @@ unsafe extern "C" {
 /// ALSA's PCM devices that can record.
 fn alsa_inputs() -> Result<Vec<Device>> {
     let alsa = alsa()?;
-    let mut hints: *mut *mut c_void = std::ptr::null_mut();
-    // SAFETY: card -1 asks for every card; hints receives a NULL-terminated
+    let mut out = std::mem::MaybeUninit::<*mut *mut c_void>::uninit();
+    // SAFETY: card -1 asks for every card; out receives a NULL-terminated
     // list on success.
-    let rc = unsafe { (alsa.name_hint)(-1, c"pcm".as_ptr(), &mut hints) };
+    let rc = unsafe { (alsa.name_hint)(-1, c"pcm".as_ptr(), out.as_mut_ptr()) };
     if rc < 0 {
         return Err(anyhow!("could not list ALSA devices: {}", alsa.error(rc)));
     }
-    if hints.is_null() {
+    // SAFETY: snd_device_name_hint set out, as it returned success.
+    let Some(hints) = std::ptr::NonNull::new(unsafe { out.assume_init() }) else {
         return Ok(Vec::new());
-    }
+    };
     let mut devices = Vec::new();
-    let mut at = hints;
+    let mut at = hints.as_ptr();
     // SAFETY: the list ends with a NULL entry.
     while !unsafe { *at }.is_null() {
         let hint = unsafe { *at } as *const c_void;
@@ -247,7 +248,7 @@ fn alsa_inputs() -> Result<Vec<Device>> {
         at = unsafe { at.add(1) };
     }
     // SAFETY: hints came from snd_device_name_hint and is freed once.
-    unsafe { (alsa.free_hint)(hints) };
+    unsafe { (alsa.free_hint)(hints.as_ptr()) };
     Ok(devices)
 }
 
