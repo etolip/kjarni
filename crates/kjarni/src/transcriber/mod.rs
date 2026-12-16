@@ -23,6 +23,7 @@ pub(crate) mod speakers;
 mod subtitle;
 mod types;
 mod validation;
+mod windowed;
 
 #[cfg(test)]
 mod tests;

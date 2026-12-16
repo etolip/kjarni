@@ -20,6 +20,7 @@ use super::kyutai_engine::KyutaiEngine;
 use super::live::LiveTranscription;
 use super::types::*;
 use super::validation;
+use super::windowed;
 
 /// Qwen3-ASR hears a long recording in pieces of at most this many seconds,
 /// each cut at the quietest point of its last `QWEN_SEARCH_SECS`.
@@ -314,18 +315,27 @@ impl Transcriber {
     }
 
     /// Starts transcribing audio as it arrives, such as from a microphone:
-    /// mono samples at `sample_rate`, pushed a piece at a time. Needs a
-    /// streaming model, `kyutai-stt-1b-en-fr`; Whisper and Qwen3-ASR hear a
-    /// whole piece of audio before they write anything.
+    /// mono samples at `sample_rate`, pushed a piece at a time. Any speech
+    /// model works: Kyutai STT streams, and Whisper and Qwen3-ASR hear the
+    /// recent audio again as it arrives (see [`LiveTranscription`]). The
+    /// transcriber's language, task and prompt apply.
     pub fn live(&self, sample_rate: u32) -> TranscriberResult<LiveTranscription> {
-        match &self.model {
-            Engine::Kyutai(m) => LiveTranscription::start(m, sample_rate),
-            _ => Err(TranscriberError::InvalidConfig(format!(
-                "live transcription needs a streaming model such as kyutai-stt-1b-en-fr; \
-                 {} hears a whole piece of audio before it writes",
-                self.model_name
-            ))),
-        }
+        let ear = match &self.model {
+            Engine::Kyutai(m) => return LiveTranscription::start(m, sample_rate),
+            Engine::Whisper(m) => windowed::Ear::Whisper {
+                model: m.clone(),
+                config: self.build_config(),
+            },
+            Engine::Qwen3Asr(m) => windowed::Ear::Qwen {
+                model: m.clone(),
+                options: AsrOptions {
+                    language: self.language.clone(),
+                    context: self.prompt.clone(),
+                    ..Default::default()
+                },
+            },
+        };
+        LiveTranscription::start_windowed(ear, sample_rate)
     }
 
     /// Human-readable model name.

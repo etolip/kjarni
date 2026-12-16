@@ -5,6 +5,7 @@ use std::sync::Arc;
 use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE};
 
 use super::kyutai_engine::{KyutaiEngine, KyutaiSession};
+use super::windowed::{self, Heard, Windowed};
 
 use super::types::{TranscriberError, TranscriberResult};
 
@@ -15,6 +16,10 @@ pub struct LiveWord {
     pub text: String,
     /// When it was spoken, in seconds from the start of the session.
     pub start: f32,
+    /// Whether the word stays as it is. A word that is not final may still
+    /// change: each push gives the words not yet final again, as they now
+    /// stand, in place of those the push before gave.
+    pub is_final: bool,
 }
 
 impl From<KyutaiWord> for LiveWord {
@@ -22,6 +27,17 @@ impl From<KyutaiWord> for LiveWord {
         Self {
             text: word.text,
             start: word.start as f32,
+            is_final: true,
+        }
+    }
+}
+
+impl LiveWord {
+    fn heard(word: Heard, is_final: bool) -> Self {
+        Self {
+            text: word.text,
+            start: word.start,
+            is_final,
         }
     }
 }
@@ -30,17 +46,32 @@ impl From<KyutaiWord> for LiveWord {
 /// [`Transcriber::live`](super::Transcriber::live).
 ///
 /// Each [`push`](Self::push) returns the words the audio so far has
-/// completed, about half a second behind the speech; [`finish`](Self::finish)
-/// returns the rest. Each session is a stream of its own on the
-/// transcriber's model: sessions and other jobs on the same transcriber run
-/// side by side, stepped together. On the GPU the model has room for a set
-/// number of streams, [`TranscriberBuilder::max_streams`](super::TranscriberBuilder::max_streams);
+/// completed; [`finish`](Self::finish) returns the rest.
+///
+/// With Kyutai STT, which streams, every word is final when it is given,
+/// about half a second behind the speech. Each session is a stream of its own
+/// on the transcriber's model: sessions and other jobs on the same
+/// transcriber run side by side, stepped together. On the GPU the model has
+/// room for a set number of streams, [`TranscriberBuilder::max_streams`](super::TranscriberBuilder::max_streams);
 /// starting a session when they are all in use is an error.
+///
+/// Whisper and Qwen3-ASR hear a whole piece of audio at a time, so the
+/// session hears the speech since the last pause again each second. A push
+/// gives the words that became final, then the words after them that are not
+/// final yet ([`LiveWord::is_final`]); the next push gives those again, as
+/// they then stand. At a pause every word becomes final. A push that hears
+/// the audio again takes as long as the model needs for it, and silence is
+/// not heard at all.
 pub struct LiveTranscription {
-    stt: KyutaiSession,
+    inner: Inner,
     resampler: StreamResampler,
     samples_in: u64,
     sample_rate: u32,
+}
+
+enum Inner {
+    Kyutai(KyutaiSession),
+    Windowed(Windowed),
 }
 
 impl LiveTranscription {
@@ -54,8 +85,22 @@ impl LiveTranscription {
             .session(false)
             .map_err(TranscriberError::TranscriptionFailed)?;
         Ok(Self {
-            stt,
+            inner: Inner::Kyutai(stt),
             resampler: StreamResampler::new(sample_rate, SAMPLE_RATE as u32),
+            samples_in: 0,
+            sample_rate,
+        })
+    }
+
+    pub(super) fn start_windowed(ear: windowed::Ear, sample_rate: u32) -> TranscriberResult<Self> {
+        if sample_rate == 0 {
+            return Err(TranscriberError::InvalidConfig(
+                "the sample rate must be more than 0".into(),
+            ));
+        }
+        Ok(Self {
+            inner: Inner::Windowed(Windowed::new(ear)),
+            resampler: StreamResampler::new(sample_rate, windowed::RATE),
             samples_in: 0,
             sample_rate,
         })
@@ -66,13 +111,45 @@ impl LiveTranscription {
     pub fn push(&mut self, samples: &[f32]) -> TranscriberResult<Vec<LiveWord>> {
         self.samples_in += samples.len() as u64;
         let pcm = self.resampler.push(samples);
-        Self::words(self.stt.push(pcm))
+        match &mut self.inner {
+            Inner::Kyutai(stt) => Self::words(stt.push(pcm)),
+            Inner::Windowed(w) => {
+                let update = w
+                    .push(&pcm)
+                    .map_err(TranscriberError::TranscriptionFailed)?;
+                Ok(update
+                    .finals
+                    .into_iter()
+                    .map(|h| LiveWord::heard(h, true))
+                    .chain(
+                        update
+                            .tentative
+                            .into_iter()
+                            .map(|h| LiveWord::heard(h, false)),
+                    )
+                    .collect())
+            }
+        }
     }
 
-    /// Ends the session: the words still to come after the last of the audio.
+    /// Ends the session: the words still to come after the last of the audio,
+    /// all final.
     pub fn finish(mut self) -> TranscriberResult<Vec<LiveWord>> {
         let pcm = self.resampler.finish();
-        Self::words(self.stt.finish(pcm))
+        match &mut self.inner {
+            Inner::Kyutai(stt) => Self::words(stt.finish(pcm)),
+            Inner::Windowed(w) => {
+                let mut finals = w
+                    .push(&pcm)
+                    .map_err(TranscriberError::TranscriptionFailed)?
+                    .finals;
+                finals.extend(w.finish().map_err(TranscriberError::TranscriptionFailed)?);
+                Ok(finals
+                    .into_iter()
+                    .map(|h| LiveWord::heard(h, true))
+                    .collect())
+            }
+        }
     }
 
     /// Seconds of audio pushed so far.

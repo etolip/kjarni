@@ -103,6 +103,24 @@ class CompareC(unittest.TestCase):
         self.assertIn("int32_t threads", notes[0])
         self.assertIn("recompiled", notes[0])
 
+    def test_a_field_in_what_was_padding_passes_with_a_note(self):
+        # `device` is 4 bytes and `model_path` 8: there are 4 bytes between.
+        new = HEADER.replace("enum KjarniDevice device;", "enum KjarniDevice device;\n  bool verbose;")
+        breaks, notes = c_breaks(new)
+        self.assertEqual(breaks, [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("padding (bool verbose)", notes[0])
+
+    def test_a_field_that_moves_another_or_is_unknown_breaks(self):
+        for field in ["int64_t big;", "int32_t a;\n  int32_t b;", "SomeType x;", "char name[4];"]:
+            new = HEADER.replace("enum KjarniDevice device;", "enum KjarniDevice device;\n  " + field)
+            (b,), _ = c_breaks(new)
+            self.assertIn("fields removed, renamed, retyped or reordered", b, field)
+
+    def test_the_live_word_of_the_real_header_has_its_flag_in_padding(self):
+        api = c.parse_c((c.ROOT / c.HEADER).read_text())
+        self.assertEqual(c.layout(api["structs"]["KjarniLiveWord"], api), ([0, 4, 8], 16, 8))
+
     def test_a_removed_function_breaks(self):
         (b,), _ = c_breaks(HEADER.replace("enum KjarniDevice kjarni_device(void);", ""))
         self.assertEqual(b, "C function kjarni_device was removed")

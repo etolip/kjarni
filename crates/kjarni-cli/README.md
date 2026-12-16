@@ -394,11 +394,14 @@ curl http://127.0.0.1:8080/v1/audio/diarizations -F file=@meeting.mp3 -F respons
 ```
 
 `/v1/audio/live` transcribes audio as it arrives, over a WebSocket, with
-`kyutai-stt-1b-en-fr`. Send binary messages of mono samples, 16-bit
-(`encoding=pcm_s16le`, the default) or 32-bit float (`pcm_f32le`), at the
-query's `sample_rate` (default 16000). Each word comes back as
-`{"type":"word","text":"Ask","start":3.12}`, about half a second after it is
-spoken. Send `{"type":"finish"}` for the remaining words and
+`kyutai-stt-1b-en-fr` unless `model` names another. Send binary messages of
+mono samples, 16-bit (`encoding=pcm_s16le`, the default) or 32-bit float
+(`pcm_f32le`), at the query's `sample_rate` (default 16000). Each word comes
+back as `{"type":"word","text":"Ask","start":3.12}`, about half a second
+after it is spoken with Kyutai. Whisper and Qwen3-ASR settle words a few
+seconds behind and send what they hear before that as
+`{"type":"tentative","words":[{"text":"what","start":3.4}]}`, which replaces
+the last such message. Send `{"type":"finish"}` for the remaining words and
 `{"type":"done"}`. Many clients share one model, stepped together; on the GPU
 `--live-streams N` (default 4) sets how many at once, each about 200 MB of
 GPU memory, and a client past that gets HTTP 503. With `--api-key`, send the

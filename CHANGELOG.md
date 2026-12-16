@@ -2,6 +2,18 @@
 
 ## 0.9.3
 
+- **Live transcription with Whisper and Qwen3-ASR** (#175). `live()`,
+  `kjarni listen` and `/v1/audio/live` take any speech model. These hear the
+  speech since the last pause again each time more arrives; a word is final
+  once two passes agree on it, and every word is at a pause. A push returns
+  the newly final words, then the tentative ones, which replace the previous
+  push's. `LiveWord` gains `is_final`, in every binding; Kyutai's words are
+  always final. In C the flag sits in what was padding in `KjarniLiveWord`,
+  so the struct keeps its size and layout. On the 40-second Gettysburg clip
+  whisper-small's final words match the whole-file transcript; on one
+  desktop they come about 3 seconds behind the speech on its GPU and 6 on
+  its CPU, and Qwen3-ASR 0.6B's 2.5 seconds behind on the GPU.
+
 - **Text-to-text generation with no settings now does what transformers'
   `generate()` does** (#340): the settings in the model's
   `generation_config.json`, and transformers' own defaults for what it leaves

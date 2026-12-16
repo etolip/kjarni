@@ -51,12 +51,29 @@ namespace Kjarni.Tests
             Assert.Throws<ObjectDisposedException>(() => t.TranscribeFile(Fixtures.SpeechWav));
         }
 
+        /// <summary>whisper-small's final words with the Kennedy clip pushed 20 ms at a time.</summary>
+        internal const string WhisperLiveKennedy = "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country.";
+
         [SkippableFact]
-        public void LiveNeedsAStreamingModel()
+        public void LiveWordsComeTentativeThenFinal()
         {
             Heavy.SkipIfSet();
-            var e = Assert.Throws<KjarniException>(() => _transcriber.Live(16000));
-            Assert.Contains("kyutai-stt-1b-en-fr", e.Message);
+            var (samples, rate) = ReadWav(Fixtures.SpeechWav);
+            var finals = new List<LiveWord>();
+            int tentativePushes = 0;
+            using (var live = _transcriber.Live(rate))
+            {
+                int block = rate / 50;
+                for (int i = 0; i < samples.Length; i += block)
+                {
+                    var got = live.Push(samples.AsSpan(i, Math.Min(block, samples.Length - i)));
+                    if (got.Any(w => !w.IsFinal)) tentativePushes++;
+                    finals.AddRange(got.Where(w => w.IsFinal));
+                }
+                finals.AddRange(live.Finish());
+            }
+            Assert.Equal(WhisperLiveKennedy, string.Join(" ", finals.Select(w => w.Text)));
+            Assert.True(tentativePushes > 0);
         }
 
         private static readonly Lazy<Transcriber> Kyutai =
