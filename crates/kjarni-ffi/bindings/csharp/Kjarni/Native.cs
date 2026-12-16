@@ -1207,6 +1207,7 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public float Start;
             [MarshalAs(UnmanagedType.U1)]
             public bool IsFinal;
+            public sbyte Speaker;
             public IntPtr Text;
         }
 

@@ -4,6 +4,8 @@
 pub mod cache;
 pub mod config;
 pub mod model;
+pub mod stream;
 
 pub use config::NemotronDiarizationConfig;
 pub use model::{FRAME_SECONDS, NemotronDiarizer, SAMPLE_RATE, SpeakerSegment, segments};
+pub use stream::{DiarizationStream, StreamSettings};

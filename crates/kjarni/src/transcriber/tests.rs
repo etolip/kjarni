@@ -1116,6 +1116,68 @@ mod tests {
         }
     }
 
+    /// Two voices pushed 20 ms at a time with speakers on: every word is
+    /// given final once, Kennedy's as speaker 0 and the reader's as 1, and
+    /// words wait as not final for their speaker first. The words are those
+    /// of the whole file, whose labels differ only on "country.", which the
+    /// whole file stretches to the reader's first word 2.6 s later.
+    #[tokio::test]
+    #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+    async fn kyutai_live_says_who_speaks() {
+        let diarizer = Diarizer::load(true).await.unwrap();
+        let transcriber = kyutai(false)
+            .await
+            .with_speakers(Some(&diarizer), None)
+            .unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+        let config = kjarni_transformers::audio::AudioLoaderConfig {
+            target_sample_rate: 16_000,
+            normalize: false,
+            ..Default::default()
+        };
+        let audio = kjarni_transformers::audio::load_audio(&path, &config)
+            .unwrap()
+            .samples;
+
+        let mut live = transcriber.live(16_000).unwrap();
+        let (mut finals, mut waiting) = (Vec::new(), 0);
+        for piece in audio.chunks(320) {
+            for word in live.push(piece).unwrap() {
+                match word.is_final {
+                    true => finals.push(word),
+                    false => waiting += 1,
+                }
+            }
+        }
+        finals.extend(live.finish().unwrap());
+        assert!(waiting > 0, "no word waited for its speaker");
+
+        let whole = transcriber.transcribe_file(&path).unwrap();
+        let whole: Vec<&TranscriptionWord> = whole.segments.iter().flat_map(|s| &s.words).collect();
+        let texts: Vec<&str> = finals.iter().map(|w| w.text.as_str()).collect();
+        let want: Vec<&str> = whole.iter().map(|w| w.text.trim()).collect();
+        assert_eq!(texts, want);
+
+        // Kennedy to "country.", the reader from "1863." to "created", then
+        // Kennedy from "equal.", which Kyutai places after the reader's last
+        // word.
+        let reader = texts.iter().position(|t| *t == "1863.").unwrap();
+        let back = texts.iter().position(|t| *t == "equal.").unwrap();
+        assert_eq!((reader, back), (22, 52));
+        for (i, word) in finals.iter().enumerate() {
+            let want = if (reader..back).contains(&i) { 1 } else { 0 };
+            assert_eq!(word.speaker, Some(want), "{i} {}", word.text);
+        }
+        let differ: Vec<&str> = finals
+            .iter()
+            .zip(&whole)
+            .filter(|(live, file)| live.speaker != file.speaker)
+            .map(|(live, _)| live.text.as_str())
+            .collect();
+        assert_eq!(differ, ["country."]);
+    }
+
     /// Live sessions and a file on one transcriber each get the reference
     /// transcript, their audio interleaved: every job is a stream of its own.
     #[tokio::test]

@@ -216,66 +216,94 @@ impl NemotronDiarizer {
         if valid == 0 {
             return Ok(Array2::zeros((0, self.max_speakers())));
         }
-        let frames = features.nrows();
-
-        // Every `factor` log-mel frames, zero-padded at the end, side by side.
-        let groups = frames.div_ceil(factor);
-        let mut stacked = Array2::<f32>::zeros((groups * factor, a.num_mel_bins));
-        stacked.slice_mut(s![..frames, ..]).assign(&features);
-        let stacked = stacked.into_shape_with_order((groups, factor * a.num_mel_bins))?;
-        let embeds = self.embedder.matmul(&stacked.view());
+        let embeds = self.embed(&features.view())?;
+        let groups = embeds.nrows();
         // An encoder frame counts if its first log-mel frame does.
         let embed_valid: Vec<bool> = (0..groups).map(|g| g * factor < valid).collect();
 
         let c = &self.config;
-        let mut cache = SpeakerCache::new(
-            &c.streaming_config,
-            a.hidden_size,
-            c.fifo_length,
-            c.speaker_cache_update_period,
-        );
+        let mut cache = self.speaker_cache(c.fifo_length, c.speaker_cache_update_period);
         let mut logits: Vec<Array2<f32>> = Vec::new();
         let chunks = groups.div_ceil(c.chunk_length);
         for start in (0..groups).step_by(c.chunk_length) {
             on_chunk(start / c.chunk_length, chunks)?;
             let end = (start + c.chunk_length).min(groups);
             let context_start = start.saturating_sub(c.chunk_left_context);
-            let lookback = start - context_start;
             let context_end = (end + c.chunk_right_context).min(groups);
-
-            let cached = cache.context();
-            let cached_len = cached.nrows();
-            let input = concatenate(
-                Axis(0),
-                &[
-                    cached.view(),
-                    embeds.slice(s![context_start..context_end, ..]),
-                ],
-            )?;
-            let mut mask = vec![true; cached_len];
-            mask.extend_from_slice(&embed_valid[context_start..context_end]);
-
-            let chunk_logits = self.forward(&input, &mask);
-            cache.update(
-                &input.view(),
-                &chunk_logits.view(),
-                &self.silence.view(),
+            logits.push(self.chunk(
+                &mut cache,
+                embeds.slice(s![context_start..context_end, ..]),
+                &embed_valid[context_start..context_end],
+                start - context_start,
                 end - start,
-                Some(&mask),
-                lookback,
-            );
-            let first = (cached_len + lookback) * factor;
-            logits.push(
-                chunk_logits
-                    .slice(s![first..first + (end - start) * factor, ..])
-                    .to_owned(),
-            );
+            )?);
         }
         let views: Vec<_> = logits.iter().map(|l| l.view()).collect();
         let logits = concatenate(Axis(0), &views)?;
         Ok(logits
             .slice(s![..valid, ..])
             .mapv(|x| 1.0 / (1.0 + (-x).exp())))
+    }
+
+    /// An empty speaker cache holding up to `fifo_length` recent frames,
+    /// moving at least `update_period` of them to the cache when it overflows.
+    pub(super) fn speaker_cache(&self, fifo_length: usize, update_period: usize) -> SpeakerCache {
+        SpeakerCache::new(
+            &self.config.streaming_config,
+            self.config.audio_config.hidden_size,
+            fifo_length,
+            update_period,
+        )
+    }
+
+    /// Encoder inputs from log-mel frames, `[frames, mels]`: every
+    /// `subsampling_factor` frames, the last group zero-padded, projected to
+    /// one input. Returns `[groups, hidden]`.
+    pub(super) fn embed(&self, features: &ArrayView2<f32>) -> Result<Array2<f32>> {
+        let a = &self.config.audio_config;
+        let factor = a.subsampling_factor;
+        let groups = features.nrows().div_ceil(factor);
+        let mut stacked = Array2::<f32>::zeros((groups * factor, a.num_mel_bins));
+        stacked
+            .slice_mut(s![..features.nrows(), ..])
+            .assign(features);
+        let stacked = stacked.into_shape_with_order((groups, factor * a.num_mel_bins))?;
+        Ok(self.embedder.matmul(&stacked.view()))
+    }
+
+    /// One chunk through the model. `embeds` are its encoder inputs:
+    /// `lookback` frames from before it, its `chunk_frames` frames, then its
+    /// look-ahead; `valid` is false for padding. Updates `cache` and returns
+    /// the logits of the chunk's own frames, `[chunk_frames *
+    /// subsampling_factor, speakers]`.
+    pub(super) fn chunk(
+        &self,
+        cache: &mut SpeakerCache,
+        embeds: ArrayView2<f32>,
+        valid: &[bool],
+        lookback: usize,
+        chunk_frames: usize,
+    ) -> Result<Array2<f32>> {
+        let factor = self.config.audio_config.subsampling_factor;
+        let cached = cache.context();
+        let cached_len = cached.nrows();
+        let input = concatenate(Axis(0), &[cached.view(), embeds.view()])?;
+        let mut mask = vec![true; cached_len];
+        mask.extend_from_slice(valid);
+
+        let logits = self.forward(&input, &mask);
+        cache.update(
+            &input.view(),
+            &logits.view(),
+            &self.silence.view(),
+            chunk_frames,
+            Some(&mask),
+            lookback,
+        );
+        let first = (cached_len + lookback) * factor;
+        Ok(logits
+            .slice(s![first..first + chunk_frames * factor, ..])
+            .to_owned())
     }
 
     /// Who speaks when in 16 kHz mono audio, sorted by start time.

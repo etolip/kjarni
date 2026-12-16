@@ -26,6 +26,20 @@
   desktop they come about 3 seconds behind the speech on its GPU and 6 on
   its CPU, and Qwen3-ASR 0.6B's 2.5 seconds behind on the GPU.
 
+- **Speakers in live transcription** (#322). With speakers on, `live()`,
+  `kjarni listen --speakers` and `/v1/audio/live?speakers=true` give each
+  word a speaker. The diarizer hears the audio as it arrives, in the model
+  card's low-latency chunks (0.72 s, waiting for 0.32 s more), and its
+  probabilities match transformers' streaming mode. A word stays not final
+  until the diarizer has heard to its end, about a second, and its speaker
+  then does not change, so Kyutai's words now come not final first. On the
+  two-speaker test clip the live labels agree with the whole-file ones on 60
+  of 61 words; on two AMI meetings Kyutai's live words get the right speaker
+  86.2% and 92.4% of the time, against 89.1% and 92.8% from the whole file.
+  The diarizer takes about a quarter of real time on the CPU. A turn of a word or two is not smoothed live, and
+  `max_speakers` keeps the first speakers heard. In C the speaker is an
+  `int8_t` in what was padding in `KjarniLiveWord`, -1 for none.
+
 - **Whisper on the GPU is faster** (#477). For whisper-small on an RTX A2000,
   one 30 s window encodes in 255 ms instead of 421, and each decoded token
   takes about 13 ms instead of 40. One-token linear layers with f32 weights

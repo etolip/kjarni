@@ -688,6 +688,18 @@ pub enum Commands {
         #[arg(long)]
         gpu: bool,
 
+        /// Say who speaks: a new line, labelled Speaker 1, Speaker 2 and so on,
+        /// where the speaker changes. Each word waits about a second more,
+        /// until NVIDIA's Nemotron 3 Diarization (a 400 MB download on first
+        /// use) has heard it.
+        #[arg(long)]
+        speakers: bool,
+
+        /// At most this many speakers: the first heard are kept, and the words
+        /// of others go to whoever is heard nearest them. Turns on --speakers.
+        #[arg(long, value_name = "N")]
+        max_speakers: Option<usize>,
+
         /// Suppress progress output
         #[arg(short, long)]
         quiet: bool,

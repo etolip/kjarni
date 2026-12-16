@@ -1,12 +1,17 @@
 //! Who says each word: the diarizer's speaker probabilities, 100 frames a
 //! second, summed over the time a word was spoken.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
-use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
+use kjarni_models::models::nemotron_diarization::{
+    DiarizationStream, NemotronDiarizer, StreamSettings,
+};
 use kjarni_transformers::models::registry::ModelType;
 use ndarray::{Array2, s};
 
+use super::live::{LiveWord, StreamResampler};
+use super::model::DIARIZER_SAMPLE_RATE;
 use super::types::{TranscriptionResult, TranscriptionSegment, TranscriptionWord};
 use super::{TranscriberError, TranscriberResult};
 
@@ -229,6 +234,216 @@ pub(super) fn label_speakers(result: &mut TranscriptionResult, probs: &Array2<f3
     result.segments = segments;
 }
 
+/// The longest a live word is taken to last when the word after it has not
+/// been heard yet, in seconds. A word is labelled once the diarizer has heard
+/// to its end, so this bounds how long the last word before a pause waits.
+const LIVE_WORD_SECS: f32 = 0.8;
+
+/// Seconds of speaker probabilities a live session keeps; the words it still
+/// holds are far more recent.
+const LIVE_KEEP_SECS: f32 = 60.0;
+
+/// The chunk sizes live sessions diarize with: the model card's "low
+/// latency" setting, each chunk waiting for 1.04 s of audio.
+pub(crate) const LIVE_DIARIZATION: StreamSettings = StreamSettings::LOW_LATENCY;
+
+/// A live word, with its end when the model gave one.
+pub(super) struct Timed {
+    pub word: LiveWord,
+    pub end: Option<f32>,
+}
+
+/// Who says each word of a live session: the diarizer streamed the same
+/// audio, and a word is labelled once it has been heard to the word's end.
+/// Until then the word is not final, even when the transcriber has settled
+/// it. A label once given does not change: the diarizer's probabilities for
+/// audio it has heard are final.
+pub(super) struct LiveSpeakers {
+    stream: Option<DiarizationStream>,
+    resampler: StreamResampler,
+    /// Speaker probabilities from 10 ms frame `base` on.
+    probs: Array2<f32>,
+    base: usize,
+    max_speakers: Option<usize>,
+    /// Words the transcriber has settled that are not labelled yet.
+    held: VecDeque<Timed>,
+    /// The diarizer's speakers in the order the session's words first name
+    /// them; a word's speaker is its place here.
+    order: Vec<usize>,
+}
+
+impl LiveSpeakers {
+    pub(super) fn new(
+        model: &Arc<NemotronDiarizer>,
+        sample_rate: u32,
+        max_speakers: Option<usize>,
+    ) -> TranscriberResult<Self> {
+        let stream = model
+            .stream(LIVE_DIARIZATION)
+            .map_err(TranscriberError::TranscriptionFailed)?;
+        Ok(Self {
+            stream: Some(stream),
+            resampler: StreamResampler::new(sample_rate, DIARIZER_SAMPLE_RATE),
+            probs: Array2::zeros((0, model.max_speakers())),
+            base: 0,
+            max_speakers,
+            held: VecDeque::new(),
+            order: Vec::new(),
+        })
+    }
+
+    /// A session that has heard `probs` and hears nothing more.
+    #[cfg(test)]
+    fn heard(probs: Array2<f32>, max_speakers: Option<usize>) -> Self {
+        let mut speakers = Self {
+            stream: None,
+            resampler: StreamResampler::new(DIARIZER_SAMPLE_RATE, DIARIZER_SAMPLE_RATE),
+            probs: Array2::zeros((0, probs.ncols())),
+            base: 0,
+            max_speakers,
+            held: VecDeque::new(),
+            order: Vec::new(),
+        };
+        speakers.append(probs);
+        speakers
+    }
+
+    /// Diarizes `samples`, at the session's sample rate.
+    pub(super) fn hear(&mut self, samples: &[f32]) -> TranscriberResult<()> {
+        let pcm = self.resampler.push(samples);
+        let Some(stream) = self.stream.as_mut() else {
+            return Ok(());
+        };
+        let rows = stream
+            .push(&pcm)
+            .map_err(TranscriberError::TranscriptionFailed)?;
+        self.append(rows);
+        Ok(())
+    }
+
+    /// Diarizes the last of the audio.
+    pub(super) fn finish(&mut self) -> TranscriberResult<()> {
+        let pcm = self.resampler.finish();
+        let Some(mut stream) = self.stream.take() else {
+            return Ok(());
+        };
+        let mut rows = stream
+            .push(&pcm)
+            .map_err(TranscriberError::TranscriptionFailed)?;
+        self.append(std::mem::take(&mut rows));
+        let rows = stream
+            .finish()
+            .map_err(TranscriberError::TranscriptionFailed)?;
+        self.append(rows);
+        Ok(())
+    }
+
+    fn append(&mut self, mut rows: Array2<f32>) {
+        if rows.nrows() == 0 {
+            return;
+        }
+        if let Some(n) = self.max_speakers {
+            // Speakers are numbered as the diarizer first hears them, so these
+            // are the first `n` heard; the others' words go to whoever is
+            // heard nearest them, as a pause does.
+            let n = n.min(rows.ncols());
+            rows.slice_mut(s![.., n..]).fill(0.0);
+        }
+        self.probs = ndarray::concatenate(ndarray::Axis(0), &[self.probs.view(), rows.view()])
+            .expect("same width");
+        let keep = (LIVE_KEEP_SECS / FRAME_SECONDS) as usize;
+        if self.probs.nrows() > 2 * keep {
+            let drop = self.probs.nrows() - keep;
+            self.probs = self.probs.slice(s![drop.., ..]).to_owned();
+            self.base += drop;
+        }
+    }
+
+    /// Seconds of audio diarized so far.
+    fn heard_secs(&self) -> f32 {
+        (self.base + self.probs.nrows()) as f32 * FRAME_SECONDS
+    }
+
+    /// The speaker of a word from `start` to `end` seconds, numbered in the
+    /// order the session's words first name them.
+    fn speaker(&mut self, start: f32, end: f32) -> Option<usize> {
+        let offset = self.base as f32 * FRAME_SECONDS;
+        let speaker = speaker_between(&self.probs, start - offset, end - offset)?;
+        Some(
+            self.order
+                .iter()
+                .position(|&s| s == speaker)
+                .unwrap_or_else(|| {
+                    self.order.push(speaker);
+                    self.order.len() - 1
+                }),
+        )
+    }
+
+    /// The words to give for a push: the held words heard to their end,
+    /// final and labelled, then the rest, not final, labelled when heard to
+    /// their end. `settled` are the words the transcriber settled with this
+    /// push, `tentative` those it may still change. When `finished`, every
+    /// word is labelled.
+    pub(super) fn label(
+        &mut self,
+        settled: Vec<Timed>,
+        tentative: Vec<Timed>,
+        finished: bool,
+    ) -> Vec<LiveWord> {
+        self.held.extend(settled);
+        let heard = if finished {
+            f32::INFINITY
+        } else {
+            self.heard_secs()
+        };
+        let mut out = Vec::new();
+        while let Some(first) = self.held.front() {
+            let next = self.held.get(1).or(tentative.first());
+            let end = word_end(first, next.map(|w| w.word.start));
+            if end > heard {
+                break;
+            }
+            let mut word = self.held.pop_front().expect("a first word").word;
+            word.speaker = self.speaker(word.start, end);
+            word.is_final = true;
+            out.push(word);
+        }
+        let pending: Vec<(LiveWord, f32)> = {
+            let words: Vec<&Timed> = self.held.iter().chain(&tentative).collect();
+            words
+                .iter()
+                .enumerate()
+                .map(|(i, timed)| {
+                    let next = words.get(i + 1).map(|w| w.word.start);
+                    (timed.word.clone(), word_end(timed, next))
+                })
+                .collect()
+        };
+        for (mut word, end) in pending {
+            word.is_final = false;
+            word.speaker = match end <= heard {
+                true => self.speaker(word.start, end),
+                false => None,
+            };
+            out.push(word);
+        }
+        out
+    }
+}
+
+/// Where a live word ends: where the model said, or else where the next word
+/// starts, but no later than [`LIVE_WORD_SECS`] after it began.
+fn word_end(word: &Timed, next_start: Option<f32>) -> f32 {
+    let start = word.word.start;
+    let end = word.end.unwrap_or_else(|| {
+        next_start
+            .unwrap_or(f32::INFINITY)
+            .min(start + LIVE_WORD_SECS)
+    });
+    end.max(start + FRAME_SECONDS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,6 +464,93 @@ mod tests {
             (true, 3) | (false, 5) => 0.9,
             _ => 0.01,
         })
+    }
+
+    fn live(text: &str, start: f32, end: Option<f32>) -> Timed {
+        Timed {
+            word: LiveWord {
+                text: text.into(),
+                start,
+                is_final: true,
+                speaker: None,
+            },
+            end,
+        }
+    }
+
+    fn given(words: &[LiveWord]) -> Vec<(&str, bool, Option<usize>)> {
+        words
+            .iter()
+            .map(|w| (w.text.as_str(), w.is_final, w.speaker))
+            .collect()
+    }
+
+    /// A settled word waits, not final, until the diarizer has heard to its
+    /// end: the next word's start, or 0.8 s after its own when no word
+    /// follows yet. Speakers are numbered as the words first name them.
+    #[test]
+    fn a_live_word_is_final_once_heard_to_its_end() {
+        // Speaker 3 for the first second, 5 for the second.
+        let mut speakers = LiveSpeakers::heard(two_voices().slice(s![..150, ..]).to_owned(), None);
+        let words = speakers.label(
+            vec![
+                live("Ask", 0.2, None),
+                live("not", 0.5, None),
+                live("Four", 1.1, None),
+            ],
+            Vec::new(),
+            false,
+        );
+        // "Ask" ends where "not" starts, and "not" where "Four" does, both
+        // within the 1.5 s heard. "Four" has no word after it, so it ends at
+        // 1.9 s.
+        assert_eq!(
+            given(&words),
+            [
+                ("Ask", true, Some(0)),
+                ("not", true, Some(0)),
+                ("Four", false, None)
+            ]
+        );
+        speakers.append(two_voices().slice(s![150.., ..]).to_owned());
+        let words = speakers.label(Vec::new(), Vec::new(), false);
+        assert_eq!(given(&words), [("Four", true, Some(1))]);
+        assert!(speakers.label(Vec::new(), Vec::new(), false).is_empty());
+    }
+
+    /// Words the model may still change get a speaker once heard to their
+    /// end, and stay not final; a word with its own end time ends there.
+    #[test]
+    fn tentative_words_are_labelled_once_heard() {
+        let mut speakers = LiveSpeakers::heard(two_voices(), None);
+        let words = speakers.label(
+            Vec::new(),
+            vec![live("score", 1.2, Some(1.5)), live("and", 1.8, Some(2.3))],
+            false,
+        );
+        assert_eq!(
+            given(&words),
+            [("score", false, Some(0)), ("and", false, None)]
+        );
+        // Finishing labels every word held, final.
+        let words = speakers.label(vec![live("seven", 1.9, None)], Vec::new(), true);
+        assert_eq!(given(&words), [("seven", true, Some(0))]);
+    }
+
+    /// With a limit, only the speakers the diarizer heard first are named;
+    /// the others' words go to whoever is heard nearest them.
+    #[test]
+    fn a_live_speaker_limit_keeps_the_first_heard() {
+        let mut speakers = LiveSpeakers::heard(two_voices(), Some(4));
+        let words = speakers.label(
+            vec![live("Ask", 0.2, Some(0.6)), live("Four", 1.2, Some(1.6))],
+            Vec::new(),
+            false,
+        );
+        assert_eq!(
+            given(&words),
+            [("Ask", true, Some(0)), ("Four", true, Some(0))]
+        );
     }
 
     #[test]

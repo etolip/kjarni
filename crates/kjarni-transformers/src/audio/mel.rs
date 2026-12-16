@@ -154,56 +154,75 @@ fn mel_with_frames(audio: &[f32], config: &MelConfig, n_frames: usize) -> Result
 /// frame per hop plus one: the last frame reaches past the audio and is all
 /// zeros, as the extractor masks it.
 pub fn nemo_log_mel(audio: &[f32], n_mels: usize) -> Result<(Array2<f32>, usize)> {
-    const N_FFT: usize = 512;
-    const WIN: usize = 400;
-    const HOP: usize = 160;
-    const PREEMPHASIS: f32 = 0.97;
-    const LOG_GUARD: f32 = 1.0 / 16_777_216.0; // 2^-24
-
-    let half = N_FFT / 2;
-    let mut padded = vec![0f32; audio.len() + N_FFT];
+    let half = NEMO_N_FFT / 2;
+    let mut padded = vec![0f32; audio.len() + NEMO_N_FFT];
     for (i, &x) in audio.iter().enumerate() {
         padded[half + i] = if i == 0 {
             x
         } else {
-            x - PREEMPHASIS * audio[i - 1]
+            x - NEMO_PREEMPHASIS * audio[i - 1]
         };
     }
 
-    let n_frames = 1 + audio.len() / HOP;
-    let valid = audio.len() / HOP;
+    let n_frames = 1 + audio.len() / NEMO_HOP;
+    let valid = audio.len() / NEMO_HOP;
+    let mel = nemo_log_mel_frames(&padded, valid, n_mels)?;
+    let mut out = Array2::<f32>::zeros((n_frames, n_mels));
+    out.slice_mut(s![..valid, ..]).assign(&mel);
+    Ok((out, valid))
+}
+
+/// Samples between two frames of [`nemo_log_mel`].
+pub const NEMO_HOP: usize = 160;
+/// The transform length of [`nemo_log_mel`]; a frame is centred on its hop.
+pub const NEMO_N_FFT: usize = 512;
+/// The pre-emphasis of [`nemo_log_mel`]: each sample less this much of the
+/// one before.
+pub const NEMO_PREEMPHASIS: f32 = 0.97;
+
+/// `frames` log-mel frames of [`nemo_log_mel`] from pre-emphasized samples:
+/// frame `f` is the transform of `padded[f * NEMO_HOP..f * NEMO_HOP +
+/// NEMO_N_FFT]`, so `padded` holds at least `(frames - 1) * NEMO_HOP +
+/// NEMO_N_FFT` samples.
+pub fn nemo_log_mel_frames(padded: &[f32], frames: usize, n_mels: usize) -> Result<Array2<f32>> {
+    const WIN: usize = 400;
+    const LOG_GUARD: f32 = 1.0 / 16_777_216.0; // 2^-24
+    if frames == 0 {
+        return Ok(Array2::zeros((0, n_mels)));
+    }
+    anyhow::ensure!(
+        padded.len() >= (frames - 1) * NEMO_HOP + NEMO_N_FFT,
+        "{} samples are too few for {frames} log-mel frames",
+        padded.len()
+    );
 
     // The symmetric window, zero-padded to the transform length on both sides.
-    let offset = (N_FFT - WIN) / 2;
-    let mut window = vec![0f32; N_FFT];
+    let offset = (NEMO_N_FFT - WIN) / 2;
+    let mut window = vec![0f32; NEMO_N_FFT];
     for i in 0..WIN {
         let phase = 2.0 * std::f64::consts::PI * i as f64 / (WIN - 1) as f64;
         window[offset + i] = (0.5 - 0.5 * phase.cos()) as f32;
     }
 
-    let mut frames = Array2::<f32>::zeros((valid, N_FFT));
-    for (f, mut row) in frames.outer_iter_mut().enumerate() {
-        let start = f * HOP;
+    let mut windowed = Array2::<f32>::zeros((frames, NEMO_N_FFT));
+    for (f, mut row) in windowed.outer_iter_mut().enumerate() {
+        let start = f * NEMO_HOP;
         for ((out, &sample), &w) in row
             .iter_mut()
-            .zip(&padded[start..start + N_FFT])
+            .zip(&padded[start..start + NEMO_N_FFT])
             .zip(&window)
         {
             *out = sample * w;
         }
     }
-    let (cos, sin) = dft_tables(N_FFT);
-    let re = frames.dot(&cos);
-    let im = frames.dot(&sin);
+    let (cos, sin) = dft_tables(NEMO_N_FFT);
+    let re = windowed.dot(&cos);
+    let im = windowed.dot(&sin);
     let power = &re * &re + &im * &im;
 
-    let filters = create_mel_filterbank_librosa(16_000, N_FFT, n_mels, 0.0, 8_000.0)?;
+    let filters = create_mel_filterbank_librosa(16_000, NEMO_N_FFT, n_mels, 0.0, 8_000.0)?;
     let mel = power.dot(&filters.t());
-
-    let mut out = Array2::<f32>::zeros((n_frames, n_mels));
-    out.slice_mut(s![..valid, ..])
-        .assign(&mel.mapv(|x| (x + LOG_GUARD).ln()));
-    Ok((out, valid))
+    Ok(mel.mapv(|x| (x + LOG_GUARD).ln()))
 }
 
 /// Whisper's specific log mel normalization

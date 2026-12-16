@@ -719,6 +719,14 @@ typedef struct KjarniLiveWord {
    * push and may still change: the next push's replace them.
    */
   bool is_final;
+  /**
+   * Who said it, with `speakers` on: numbered from 0 in the order the
+   * session's words first name them. -1 without `speakers`, when no one
+   * was heard, and on a word not final that the diarizer has not heard to
+   * its end yet. A final word's speaker does not change. It sits in what
+   * was padding, so the struct's size and other fields are as in 0.9.2.
+   */
+  int8_t speaker;
   char *text;
 } KjarniLiveWord;
 
@@ -2136,7 +2144,9 @@ void kjarni_live_words_free(struct KjarniLiveWords words);
 /**
  * Start a live transcription: mono samples at `sample_rate`, pushed as they
  * are recorded. Kyutai's words are final as they come; Whisper's and
- * Qwen3-ASR's come tentative first, and final a second or more later.
+ * Qwen3-ASR's come tentative first, and final a second or more later. With
+ * the transcriber's `speakers` on, each word gets a speaker, and a word stays
+ * not final until the diarizer has heard to its end, about a second.
  *
  * The session keeps the model loaded, so the transcriber may be freed first.
  * Each session is a stream of its own: sessions and other transcriptions on

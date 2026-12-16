@@ -769,6 +769,35 @@ void test_live_transcription() {
     ok(pushes_with_words > 5, "words arrive while the audio does");
     ok(!live->push(std::vector<float>(10, 0.f)).has_value(), "a finished session refuses pushes");
     ok(!t->live(0).has_value(), "a zero sample rate is rejected");
+
+    // One voice with speakers: every final word is speaker 0, and words wait
+    // as not final until the speaker model has heard them.
+    auto heard = kjarni::Transcriber::create({.model = "kyutai-stt-1b-en-fr", .speakers = true});
+    if (!heard) { ok(false, "kyutai loads with speakers"); return; }
+    auto labelled = heard->live(rate);
+    if (!labelled) { ok(false, "a live session with speakers starts"); return; }
+    std::vector<kjarni::LiveWord> finals;
+    int waiting = 0;
+    auto take = [&](const std::vector<kjarni::LiveWord>& got) {
+        for (const auto& w : got) {
+            if (w.is_final) finals.push_back(w);
+            else ++waiting;
+        }
+    };
+    for (std::size_t i = 0; i < samples.size(); i += block) {
+        const auto n = std::min(block, samples.size() - i);
+        if (auto got = labelled->push(std::span<const float>(samples).subspan(i, n))) take(*got);
+    }
+    if (auto got = labelled->finish()) take(*got);
+    std::string said;
+    bool all_first = !finals.empty();
+    for (const auto& w : finals) {
+        said += (said.empty() ? "" : " ") + w.text;
+        all_first = all_first && w.speaker == 0;
+    }
+    ok(said == text, "with speakers the final words are the same transcript");
+    ok(all_first, "every final word is the one speaker's");
+    ok(waiting > 0, "words wait as not final for their speaker");
 }
 
 void test_subtitles() {

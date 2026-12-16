@@ -2,11 +2,14 @@
 //! (`Nemotron3DiarizationForAudioFrameClassification`, f32 on the CPU,
 //! offline mode) on `two_speakers.flac`: Kennedy, then a LibriVox reader, then
 //! Kennedy again. The 35 seconds span two chunks, so the speaker cache is
-//! filled, compressed and read back.
+//! filled, compressed and read back. Streamed, against the processor's
+//! `set_streaming_mode` and `is_streaming=True` chunks, the cache fills and
+//! is compressed hundreds of times.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
+use kjarni_models::models::nemotron_diarization::{NemotronDiarizer, StreamSettings};
 use kjarni_transformers::audio::{AudioLoaderConfig, load_audio};
 use kjarni_transformers::models::registry::ModelType;
 
@@ -26,13 +29,15 @@ fn samples(name: &str) -> Vec<f32> {
 
 /// The model, loaded once for every test here. Tests run in parallel, and
 /// each loading it would download it into the same folder at once.
-async fn model() -> &'static NemotronDiarizer {
-    static MODEL: tokio::sync::OnceCell<NemotronDiarizer> = tokio::sync::OnceCell::const_new();
+async fn model() -> &'static Arc<NemotronDiarizer> {
+    static MODEL: tokio::sync::OnceCell<Arc<NemotronDiarizer>> = tokio::sync::OnceCell::const_new();
     MODEL
         .get_or_init(|| async {
-            NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, true)
-                .await
-                .expect("Nemotron 3 Diarization loads")
+            Arc::new(
+                NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, true)
+                    .await
+                    .expect("Nemotron 3 Diarization loads"),
+            )
         })
         .await
 }
@@ -96,4 +101,93 @@ async fn kennedy_keeps_his_label_when_he_speaks_again() {
         assert!((start - wstart).abs() < 0.015, "start {start} vs {wstart}");
         assert!((end - wend).abs() < 0.015, "end {end} vs {wend}");
     }
+}
+
+/// Streams `audio` in pieces of `piece` samples and returns every row given.
+fn streamed(
+    model: &Arc<NemotronDiarizer>,
+    settings: StreamSettings,
+    audio: &[f32],
+    piece: usize,
+) -> ndarray::Array2<f32> {
+    let mut stream = model.stream(settings).unwrap();
+    let mut rows = Vec::new();
+    for samples in audio.chunks(piece) {
+        rows.push(stream.push(samples).unwrap());
+    }
+    rows.push(stream.finish().unwrap());
+    let views: Vec<_> = rows.iter().map(|r| r.view()).collect();
+    ndarray::concatenate(ndarray::Axis(0), &views).unwrap()
+}
+
+/// Frames, with speakers 0 to 2, and the totals of speakers 0 and 1.
+type Streamed = ([(usize, [f32; 3]); 8], [f32; 2]);
+
+fn check_streamed(probs: &ndarray::Array2<f32>, (frames, totals): Streamed) {
+    assert_eq!(probs.dim(), (3500, 8));
+    for (frame, want) in frames {
+        for (speaker, w) in want.into_iter().enumerate() {
+            let got = probs[[frame, speaker]];
+            assert!(
+                (got - w).abs() < 5e-4,
+                "frame {frame}, speaker {speaker}: {got}, not {w}"
+            );
+        }
+    }
+    for (speaker, want) in totals.into_iter().enumerate() {
+        let got = probs.column(speaker).sum();
+        assert!(
+            (got - want).abs() < 0.05,
+            "speaker {speaker} total {got}, not {want}"
+        );
+    }
+}
+
+// The processor's streaming loop from the model card, its
+// `model(**inputs, speaker_cache=...).logits` joined and passed through a
+// sigmoid. Frames 465 and 535 are where the stream is furthest from the
+// whole-recording pass (0.64 and 0.50 for speaker 0 there).
+const LOW_LATENCY: Streamed = (
+    [
+        (5, [0.14442, 0.00033679, 0.00011347]),
+        (465, [0.052165, 0.00018687, 9.3716e-05]),
+        (535, [0.10466, 0.00011678, 3.2103e-05]),
+        (1000, [0.99069, 0.0066629, 0.0025255]),
+        (1300, [4.6529e-05, 0.99701, 0.0011412]),
+        (2700, [3.3137e-05, 0.846, 0.00023362]),
+        (3050, [0.9962, 0.0016525, 0.00042653]),
+        (3499, [0.90028, 0.0050087, 0.0026281]),
+    ],
+    [1205.23, 1509.16],
+);
+
+const ULTRA_LOW_LATENCY: Streamed = (
+    [
+        (5, [0.00069807, 0.00011573, 3.3954e-05]),
+        (465, [0.39134, 0.0025762, 0.0010076]),
+        (535, [0.098168, 0.00026972, 6.1849e-05]),
+        (1000, [0.9922, 0.011595, 0.0041478]),
+        (1300, [3.8332e-05, 0.99828, 0.00061917]),
+        (2700, [0.00013001, 0.75349, 0.00052286]),
+        (3050, [0.99584, 0.0018166, 0.00052499]),
+        (3499, [0.90028, 0.0050087, 0.0026281]),
+    ],
+    [1228.14, 1497.40],
+);
+
+#[tokio::test]
+async fn streamed_probabilities_match_transformers_streaming() {
+    let model = model().await;
+    let audio = samples("two_speakers.flac");
+    let low = streamed(model, StreamSettings::LOW_LATENCY, &audio, 1237);
+    check_streamed(&low, LOW_LATENCY);
+    check_streamed(
+        &streamed(model, StreamSettings::ULTRA_LOW_LATENCY, &audio, 4000),
+        ULTRA_LOW_LATENCY,
+    );
+    // How the audio is cut into pushes changes nothing.
+    assert_eq!(
+        low,
+        streamed(model, StreamSettings::LOW_LATENCY, &audio, 16_000)
+    );
 }
