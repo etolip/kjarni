@@ -63,8 +63,8 @@ image-io = ["kjarni/image-io"]
 tower = { version = "0.5.3", features = ["util"] }
 tokio-tungstenite = "0.29"
 
-# The microphone for `kjarni listen`: ALSA is loaded when used, so Linux builds
-# need no audio libraries; macOS and Windows use their own audio APIs.
+# Playing speech aloud: ALSA is loaded when used, so Linux builds need no audio
+# libraries; macOS and Windows use their own audio APIs. Recording lives in kjarni.
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.8"
 

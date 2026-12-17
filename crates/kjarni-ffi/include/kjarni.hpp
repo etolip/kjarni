@@ -37,6 +37,7 @@
 #include "kjarni.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
@@ -1261,6 +1262,119 @@ private:
     }
 
     detail::Handle<KjarniLiveTranscription, kjarni_live_free> handle_;
+};
+
+/// Where captured audio comes from.
+enum class AudioSource {
+    /// A microphone or other input.
+    Microphone = KJARNI_AUDIO_SOURCE_MICROPHONE,
+    /// What the computer plays: WASAPI loopback on Windows, a process tap on
+    /// macOS 14.2 or newer, the PulseAudio or PipeWire monitor on Linux.
+    SystemAudio = KJARNI_AUDIO_SOURCE_SYSTEM_AUDIO,
+    /// An audio file played back at its own pace, as a device would deliver
+    /// it. The device is the file's path. Needs no audio hardware.
+    File = KJARNI_AUDIO_SOURCE_FILE,
+};
+
+/// A device that can be captured from.
+struct AudioDevice {
+    /// The name to open it by.
+    std::string name;
+    /// A longer description, empty when the system gives none.
+    std::string description;
+    bool is_default = false;
+};
+
+/// The devices `source` can capture from. On Linux, ALSA's devices for the
+/// microphone and the default output's monitor for system audio.
+[[nodiscard]] inline Result<std::vector<AudioDevice>> audio_devices(
+    AudioSource source = AudioSource::Microphone) {
+    detail::Owning<KjarniAudioDevices, kjarni_audio_devices_free> out;
+    if (auto e = detail::check(
+            kjarni_audio_devices(static_cast<KjarniAudioSource>(source), out.out()));
+        !e) {
+        return std::unexpected(e.error());
+    }
+    std::vector<AudioDevice> devices;
+    devices.reserve(out.raw().len);
+    for (std::size_t i = 0; i < out.raw().len; ++i) {
+        const auto& d = out.raw().devices[i];
+        devices.push_back({d.name ? d.name : "", d.description ? d.description : "",
+                           d.is_default});
+    }
+    return devices;
+}
+
+struct CaptureOptions {
+    AudioSource source = AudioSource::Microphone;
+    /// The device by name or part of it, empty for the default. For
+    /// `AudioSource::File`, the file's path.
+    std::string device;
+    /// The rate samples are delivered at, resampled from the device's.
+    std::uint32_t sample_rate = 16000;
+    /// If set, also write what is captured here, as 16-bit mono WAV.
+    std::string wav_path;
+};
+
+/// Records the microphone, what the computer plays, or a file, delivering mono
+/// samples in -1..1 at a chosen rate. It records until stopped or destroyed,
+/// keeping up to ten minutes of what has not been read. Each capture is its
+/// own stream, so the microphone and system audio can be open at once and
+/// kept as separate tracks.
+class Capture {
+public:
+    using Options = CaptureOptions;
+
+    /// Opens a source and starts recording. Fails with
+    /// `KJARNI_ERROR_CODE_DEVICE_LOST` when the device cannot be found or opened.
+    [[nodiscard]] static Result<Capture> open(const CaptureOptions& opts = {}) {
+        KjarniCaptureConfig cfg = kjarni_capture_config_default();
+        cfg.source = static_cast<KjarniAudioSource>(opts.source);
+        cfg.device = opts.device.empty() ? nullptr : opts.device.c_str();
+        cfg.sample_rate = opts.sample_rate;
+        cfg.wav_path = opts.wav_path.empty() ? nullptr : opts.wav_path.c_str();
+        KjarniCapture* raw = nullptr;
+        return detail::check(kjarni_capture_open(&cfg, &raw), [&] { return Capture(raw); });
+    }
+
+    /// The rate samples are delivered at.
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept {
+        return kjarni_capture_sample_rate(handle_.get());
+    }
+
+    /// The name of the device being recorded, or the file's path.
+    [[nodiscard]] std::string device_name() const {
+        const char* name = kjarni_capture_device_name(handle_.get());
+        return name ? name : "";
+    }
+
+    /// Reads what has been captured since the last read into `buffer`, waiting
+    /// up to `timeout` for something. Gives how many samples were written, 0
+    /// when nothing came in time, or `std::nullopt` once the capture has
+    /// stopped or a file has played to its end and everything has been read.
+    /// Fails with `KJARNI_ERROR_CODE_DEVICE_LOST` once the device has failed or
+    /// gone away; samples from before that are read first.
+    [[nodiscard]] Result<std::optional<std::size_t>> read(
+        std::span<float> buffer,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(100)) {
+        std::size_t n = 0;
+        auto ms = static_cast<std::uint32_t>(std::clamp<long long>(timeout.count(), 0, UINT32_MAX));
+        auto code = kjarni_capture_read(handle_.get(), buffer.data(), buffer.size(), ms, &n);
+        if (code == KJARNI_ERROR_CODE_TIMEOUT) return std::optional<std::size_t>(0);
+        if (code == KJARNI_ERROR_CODE_STREAM_ENDED) return std::optional<std::size_t>();
+        return detail::check(code, [&] { return std::optional<std::size_t>(n); });
+    }
+
+    /// Stops recording and finishes the WAV file. Samples not yet read can
+    /// still be read. Fails if writing the WAV file did.
+    [[nodiscard]] std::expected<void, Error> stop() {
+        return detail::check(kjarni_capture_stop(handle_.get()));
+    }
+
+private:
+    explicit Capture(KjarniCapture* raw) noexcept : handle_(raw) {}
+
+    detail::Handle<KjarniCapture, kjarni_capture_free> handle_;
 };
 
 struct TranscriberOptions {

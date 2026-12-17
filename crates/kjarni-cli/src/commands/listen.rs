@@ -1,4 +1,5 @@
-//! `kjarni listen`: speech to text from the microphone, word by word.
+//! `kjarni listen`: speech to text from the microphone or what the computer
+//! plays, word by word.
 
 use std::io::Write;
 use std::sync::Arc;
@@ -6,11 +7,40 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
+use kjarni::capture::{Capture, CaptureOptions, Read, Source};
 use kjarni::transcriber::{LiveWord, Transcriber};
 
-use super::mic::Microphone;
+/// The rate audio is recorded at; the transcriber resamples it.
+const RATE: u32 = 24_000;
 
-/// Past this many seconds behind the microphone, say once that the model is
+/// What to record.
+pub struct Input {
+    pub device: Option<String>,
+    /// What the computer plays, instead of the microphone.
+    pub system: bool,
+    /// Also save the recording here, as WAV.
+    pub save: Option<String>,
+}
+
+impl Input {
+    fn options(&self) -> CaptureOptions {
+        let source = if self.system {
+            Source::SystemAudio
+        } else {
+            Source::Microphone
+        };
+        let mut options = CaptureOptions::new(source).sample_rate(RATE);
+        if let Some(device) = &self.device {
+            options = options.device(device);
+        }
+        if let Some(path) = &self.save {
+            options = options.wav(path);
+        }
+        options
+    }
+}
+
+/// Past this many seconds behind the recording, say once that the model is
 /// not keeping up.
 const LAG_WARNING_SECS: f32 = 3.0;
 
@@ -19,7 +49,7 @@ pub async fn run(
     model: &str,
     model_path: Option<&str>,
     language: Option<&str>,
-    device: Option<&str>,
+    input: Input,
     gpu: bool,
     speakers: bool,
     max_speakers: Option<usize>,
@@ -50,27 +80,20 @@ pub async fn run(
             }
         });
     }
-    let device = device.map(str::to_string);
-    tokio::task::spawn_blocking(move || listen(&transcriber, device.as_deref(), &stop, quiet))
+    tokio::task::spawn_blocking(move || listen(&transcriber, &input, &stop, quiet))
         .await
         .map_err(|e| anyhow!("{e}"))?
 }
 
-/// Captures and transcribes until `stop`, on this thread: some platforms'
-/// audio streams must stay on the thread that opened them.
-fn listen(
-    transcriber: &Transcriber,
-    device: Option<&str>,
-    stop: &AtomicBool,
-    quiet: bool,
-) -> Result<()> {
-    let mic = Microphone::open(device)?;
-    let mut live = transcriber.live(mic.sample_rate())?;
+/// Records and transcribes until `stop`.
+fn listen(transcriber: &Transcriber, input: &Input, stop: &AtomicBool, quiet: bool) -> Result<()> {
+    let mut capture = Capture::open(input.options())?;
+    let mut live = transcriber.live(capture.sample_rate())?;
     if !quiet {
         eprintln!(
-            "Listening on {} ({} Hz) with {}. Press Ctrl-C to stop.",
-            mic.name(),
-            mic.sample_rate(),
+            "Listening to {}{} with {}. Press Ctrl-C to stop.",
+            if input.system { "what plays on " } else { "" },
+            capture.device_name(),
             transcriber.model_name()
         );
     }
@@ -80,15 +103,17 @@ fn listen(
     };
     let mut warned = false;
     while !stop.load(Ordering::Relaxed) {
-        let Some(samples) = mic.recv_timeout(Duration::from_millis(100))? else {
-            continue;
+        let samples = match capture.read(Duration::from_millis(100))? {
+            Read::Samples(samples) => samples,
+            Read::Nothing => continue,
+            Read::Ended => break,
         };
         out.print(&live.push(&samples)?)?;
-        let behind = mic.captured_secs() - live.duration_secs();
+        let behind = capture.captured_secs() - live.duration_secs();
         if !warned && behind > LAG_WARNING_SECS {
             warned = true;
             eprintln!(
-                "\n[{behind:.0} s behind the microphone: this device is too slow for live \
+                "\n[{behind:.0} s behind the recording: this device is too slow for live \
                  speech with this model{}]",
                 if transcriber.device() == kjarni::Device::Cpu {
                     "; try --gpu"
@@ -98,7 +123,9 @@ fn listen(
             );
         }
     }
-    drop(mic);
+    // Audio not yet heard is dropped, so Ctrl-C stops at once however far
+    // behind the model is; the saved file has all of it.
+    capture.stop()?;
     out.print(&live.finish()?)?;
     out.end()
 }

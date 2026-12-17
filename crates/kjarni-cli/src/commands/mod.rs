@@ -13,7 +13,6 @@ pub mod index;
 pub mod inspect;
 pub mod listen;
 pub mod mcp;
-mod mic;
 pub mod model;
 pub mod ner;
 mod play;

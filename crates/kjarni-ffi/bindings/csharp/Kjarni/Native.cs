@@ -50,6 +50,10 @@ namespace Kjarni
         /// replaced; dispose of it first.</summary>
         ModelInUse = 13,
 
+        /// <summary>An audio device could not be found or opened, or failed or went
+        /// away while recording.</summary>
+        DeviceLost = 14,
+
         /// <summary>An error the engine did not classify.</summary>
         Unknown = 255,
     }
@@ -1241,6 +1245,63 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_live_words_free(KjarniLiveWords words);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniCaptureConfig
+        {
+            public int Source;
+            public IntPtr Device;
+            public uint SampleRate;
+            public IntPtr WavPath;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniAudioDevice
+        {
+            public IntPtr Name;
+            public IntPtr Description;
+            [MarshalAs(UnmanagedType.U1)]
+            public bool IsDefault;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniAudioDevices
+        {
+            public IntPtr Devices;
+            public UIntPtr Len;
+        }
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniCaptureConfig kjarni_capture_config_default();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_audio_devices(int source, out KjarniAudioDevices devices);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_audio_devices_free(KjarniAudioDevices devices);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_capture_open(ref KjarniCaptureConfig config, out IntPtr capture);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint kjarni_capture_sample_rate(IntPtr capture);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr kjarni_capture_device_name(IntPtr capture);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern unsafe KjarniErrorCode kjarni_capture_read(
+            IntPtr capture,
+            float* buffer,
+            UIntPtr len,
+            uint timeoutMs,
+            out UIntPtr written);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_capture_stop(IntPtr capture);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_capture_free(IntPtr capture);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniErrorCode kjarni_transcription_srt(

@@ -662,7 +662,8 @@ pub enum Commands {
         quiet: bool,
     },
 
-    /// Transcribe the microphone live, word by word, until Ctrl-C
+    /// Transcribe the microphone, or what the computer plays, live, word by
+    /// word, until Ctrl-C
     Listen {
         /// Speech model. Kyutai's words come final, half a second behind;
         /// Whisper's and Qwen3-ASR's come grey first and settle a few
@@ -678,11 +679,21 @@ pub enum Commands {
         #[arg(short, long)]
         language: Option<String>,
 
-        /// Microphone to use. On Linux an ALSA device such as default or
-        /// plughw:1,0 (list them with arecord -L); on macOS and Windows part
-        /// of its name. Omit for the system's default input.
+        /// Device to record. On Linux an ALSA device such as default or
+        /// plughw:1,0 (list them with arecord -L), or with --system a
+        /// PulseAudio monitor; on macOS and Windows part of its name. Omit
+        /// for the system's default.
         #[arg(long)]
         device: Option<String>,
+
+        /// Transcribe what the computer plays (a call, a video) instead of
+        /// the microphone. On macOS this needs 14.2 or newer
+        #[arg(long)]
+        system: bool,
+
+        /// Also save what is recorded to this WAV file
+        #[arg(long, value_name = "FILE")]
+        save: Option<String>,
 
         /// Use GPU acceleration
         #[arg(long)]
@@ -2600,12 +2611,27 @@ mod tests {
                 device,
                 gpu,
                 language,
+                system,
+                save,
                 ..
             } => {
                 assert_eq!(model, "kyutai-stt-1b-en-fr");
                 assert_eq!(device.as_deref(), Some("plughw:1,0"));
                 assert!(gpu);
                 assert!(language.is_none());
+                assert!(!system && save.is_none());
+            }
+            _ => panic!("Expected Listen command"),
+        }
+    }
+
+    #[test]
+    fn test_listen_records_system_audio_and_saves_it() {
+        let cli = parse_args(&["listen", "--system", "--save", "call.wav"]).unwrap();
+        match cli.command {
+            Commands::Listen { system, save, .. } => {
+                assert!(system);
+                assert_eq!(save.as_deref(), Some("call.wav"));
             }
             _ => panic!("Expected Listen command"),
         }
