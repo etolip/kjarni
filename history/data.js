@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797496100763,
+  "lastUpdate": 1797496366932,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -10956,6 +10956,66 @@ window.BENCHMARK_DATA = {
             "value": 38.44,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.019"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1d3e6ed139fd9ed2bd142da21c625d184d367266",
+          "message": "Release 0.9.3 (#482)\n\nVersion 0.9.3 everywhere, and the README's capability table names live\nspeakers and system audio.",
+          "timestamp": "2026-12-17T07:51:59Z",
+          "tree_id": "f540722eeaea51c0d39138cb29618e4acaea5bd6",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/1d3e6ed139fd9ed2bd142da21c625d184d367266"
+        },
+        "date": 1797496365923,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 441.19,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.67,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 399.77,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.948"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 21.65,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 471.42,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.19,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.011"
           }
         ]
       }
