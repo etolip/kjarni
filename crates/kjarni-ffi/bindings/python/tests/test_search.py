@@ -2,6 +2,9 @@ import unittest
 
 from _support import TempDir
 import os
+from pathlib import Path
+import subprocess
+import sys
 import time
 
 from kjarni import CancelToken, Indexer, Searcher, SearchMode, KjarniException, SyncStats
@@ -103,6 +106,36 @@ class IndexAndSearchTest(unittest.TestCase):
             self.assertEqual(indexer.create(index, [str(docs)], cancel_token=token).files_processed, 1)
             self.assertEqual(indexer.add(index, [str(docs)], cancel_token=token), 1)
             self.assertEqual(indexer.sync(index, [str(docs)], cancel_token=token).files_unchanged, 1)
+
+    def test_indexing_with_default_settings_writes_nothing_to_stderr(self):
+        # Ensure minilm-l6-v2 is cached before measuring default-settings stderr.
+        Indexer(model="minilm-l6-v2", quiet=True)
+
+        python_dir = str(Path(__file__).resolve().parents[1])
+        script = (
+            "import sys; "
+            "from kjarni import Indexer; "
+            "Indexer(model='minilm-l6-v2').create(sys.argv[1], [sys.argv[2]], force=True)"
+        )
+        env = os.environ.copy()
+        env.pop("RUST_LOG", None)
+        env["PYTHONPATH"] = (
+            python_dir
+            if not env.get("PYTHONPATH")
+            else python_dir + os.pathsep + env["PYTHONPATH"]
+        )
+
+        with TempDir() as docs, TempDir() as home:
+            (docs / "a.txt").write_text("Reykjavik is the capital of Iceland.")
+            index = str(home / "my_index")
+            proc = subprocess.run(
+                [sys.executable, "-c", script, index, str(docs)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=True,
+            )
+            self.assertEqual(proc.stderr, "")
 
 if __name__ == "__main__":
     unittest.main()

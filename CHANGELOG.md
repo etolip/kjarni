@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Silent document loading by default** (#483). `DocumentLoader` in
+  `kjarni-rag` now logs file splitting and PDF reading at `debug` level
+  instead of printing to stderr with `eprintln!`, so indexing from library
+  code and bindings writes nothing to stderr under default settings once the
+  model is cached.
+
 ## 0.9.3
 
 - **Qwen3-ASR times its words** (#291). With word times or speakers, a

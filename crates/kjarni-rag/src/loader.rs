@@ -212,21 +212,17 @@ impl DocumentLoader {
             return self.load_pdf(path);
         }
         let content = fs::read_to_string(path)?;
-        if !self.config.quiet {
-            eprintln!(
-                "Splitting file: {} (Size: {} bytes)",
-                path.display(),
-                content.len()
-            );
-        }
+        log::debug!(
+            "Splitting file: {} (Size: {} bytes)",
+            path.display(),
+            content.len()
+        );
         let texts = if is_markup(path) {
             self.splitter.split(&content)
         } else {
             self.splitter.split_verbatim(&content)
         };
-        if !self.config.quiet {
-            eprintln!("  -> Generated {} chunks", texts.len());
-        }
+        log::debug!("  -> Generated {} chunks", texts.len());
         let total = texts.len();
         let file_identity = source_path(path);
 
@@ -266,14 +262,12 @@ impl DocumentLoader {
                     .map(move |text| (n, text))
             })
             .collect();
-        if !self.config.quiet {
-            eprintln!(
-                "Read PDF: {} ({} pages, {} chunks)",
-                path.display(),
-                pages.len(),
-                texts.len()
-            );
-        }
+        log::debug!(
+            "Read PDF: {} ({} pages, {} chunks)",
+            path.display(),
+            pages.len(),
+            texts.len()
+        );
         let total = texts.len();
         let file_identity = source_path(path);
         Ok(texts
